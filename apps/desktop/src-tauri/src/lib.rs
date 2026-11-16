@@ -1,0 +1,842 @@
+use getrandom::fill as random_bytes;
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::io::{self, BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Mutex};
+#[cfg(feature = "gui-lifecycle-probe")]
+use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
+use tauri::{Manager, RunEvent, State};
+
+#[derive(Deserialize)]
+struct ReadyMessage {
+    event: String,
+    port: u16,
+}
+
+struct BackendRuntime {
+    child: Mutex<Child>,
+    stdin: Mutex<ChildStdin>,
+    shutdown_started: AtomicBool,
+    port: u16,
+    token: String,
+    #[cfg(feature = "gui-lifecycle-probe")]
+    test_shutdown_exit_code: Arc<Mutex<Option<i32>>>,
+    #[cfg(feature = "gui-lifecycle-probe")]
+    test_shutdown_command_sent: Arc<std::sync::atomic::AtomicBool>,
+    #[cfg(feature = "gui-lifecycle-probe")]
+    test_phase_log_path: Option<PathBuf>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct HealthResponse {
+    status: String,
+    schema_version: u32,
+}
+
+impl BackendRuntime {
+    fn start(app_data_dir: &Path) -> Result<Self, String> {
+        fs::create_dir_all(app_data_dir)
+            .map_err(|error| format!("Could not prepare Kardo app data: {error}"))?;
+
+        let mut token_bytes = [0u8; 32];
+        random_bytes(&mut token_bytes)
+            .map_err(|error| format!("Could not create the per-run backend token: {error}"))?;
+        let token = token_bytes
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>();
+
+        let (executable, backend_dir) = backend_command_paths()?;
+        let mut command = Command::new(executable);
+        command
+            .args(["-m", "kardo_backend", "--port", "0"])
+            .current_dir(&backend_dir)
+            .env_clear()
+            .env("KARDO_API_TOKEN", &token)
+            .env("KARDO_DATABASE_PATH", app_data_dir.join("kardo.sqlite3"))
+            .env("PYTHONNOUSERSITE", "1")
+            .env("PYTHONUTF8", "1")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        for variable in ["PATH", "SystemRoot", "WINDIR", "TEMP", "TMP", "LOCALAPPDATA"] {
+            if let Some(value) = std::env::var_os(variable) {
+                command.env(variable, value);
+            }
+        }
+
+        let mut child = command
+            .spawn()
+            .map_err(|error| format!("Could not start the local backend: {error}"))?;
+        let stdin = child
+            .stdin
+            .take()
+            .ok_or_else(|| "Backend control pipe was not created".to_owned())?;
+        let stdout = child
+            .stdout
+            .take()
+            .ok_or_else(|| "Backend readiness pipe was not created".to_owned())?;
+        let (sender, receiver) = mpsc::channel();
+        thread::spawn(move || {
+            let mut reader = BufReader::new(stdout);
+            let mut first_line = String::new();
+            let result = match reader.read_line(&mut first_line) {
+                Ok(_) => serde_json::from_str::<ReadyMessage>(&first_line)
+                    .map_err(|error| format!("Invalid backend readiness message: {error}")),
+                Err(error) => Err(format!("Could not read backend readiness: {error}")),
+            };
+            let _ = sender.send(result);
+            let _ = io::copy(&mut reader, &mut io::sink());
+        });
+
+        let ready = match receiver.recv_timeout(Duration::from_secs(15)) {
+            Ok(Ok(ready)) if ready.event == "ready" && ready.port != 0 => ready,
+            Ok(Ok(_)) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err("Backend sent an invalid readiness event".to_owned());
+            }
+            Ok(Err(error)) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(error);
+            }
+            Err(error) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!("Backend did not become ready in time: {error}"));
+            }
+        };
+
+        #[cfg(feature = "gui-lifecycle-probe")]
+        let test_shutdown_exit_code = Arc::new(Mutex::new(None));
+        #[cfg(feature = "gui-lifecycle-probe")]
+        let test_shutdown_command_sent =
+            Arc::new(std::sync::atomic::AtomicBool::new(false));
+
+        Ok(Self {
+            child: Mutex::new(child),
+            stdin: Mutex::new(stdin),
+            shutdown_started: AtomicBool::new(false),
+            port: ready.port,
+            token,
+            #[cfg(feature = "gui-lifecycle-probe")]
+            test_shutdown_exit_code,
+            #[cfg(feature = "gui-lifecycle-probe")]
+            test_shutdown_command_sent,
+            #[cfg(feature = "gui-lifecycle-probe")]
+            test_phase_log_path: None,
+        })
+    }
+
+    fn health(&self) -> Result<HealthResponse, String> {
+        let url = format!("http://127.0.0.1:{}/api/health", self.port);
+        let authorization = format!("Bearer {}", self.token);
+        let response = ureq::get(&url)
+            .header("Authorization", &authorization)
+            .call()
+            .map_err(|error| format!("Local backend health request failed: {error}"))?;
+        response
+            .into_body()
+            .read_json()
+            .map_err(|error| format!("Local backend returned an invalid health response: {error}"))
+    }
+
+    #[cfg(feature = "gui-lifecycle-probe")]
+    fn set_test_phase_log_path(&mut self, path: &Path) {
+        self.test_phase_log_path = Some(path.to_owned());
+    }
+
+    fn shutdown(&self) {
+        if self
+            .shutdown_started
+            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+            .is_err()
+        {
+            return;
+        }
+
+        #[cfg(feature = "gui-lifecycle-probe")]
+        let test_phase_log_path = self.test_phase_log_path.clone();
+        let mut shutdown_sent = false;
+        if let Ok(mut stdin) = self.stdin.lock() {
+            let written = writeln!(stdin, "shutdown").is_ok();
+            let flushed = stdin.flush().is_ok();
+            shutdown_sent = written && flushed;
+        }
+        #[cfg(feature = "gui-lifecycle-probe")]
+        {
+            self.test_shutdown_command_sent
+                .store(shutdown_sent, Ordering::SeqCst);
+            if let Some(path) = &test_phase_log_path {
+                let detail = format!("sent={shutdown_sent}");
+                let _ = write_gui_lifecycle_probe_phase(path, "backend_stdin_shutdown", Some(&detail));
+            }
+        }
+        #[cfg(not(feature = "gui-lifecycle-probe"))]
+        let _ = shutdown_sent;
+
+        if let Ok(mut child) = self.child.lock() {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while Instant::now() < deadline {
+                match child.try_wait() {
+                    Ok(Some(status)) => {
+                        #[cfg(not(feature = "gui-lifecycle-probe"))]
+                        let _ = status;
+                        #[cfg(feature = "gui-lifecycle-probe")]
+                        {
+                            if let Ok(mut exit_code) = self.test_shutdown_exit_code.lock() {
+                                *exit_code = status.code();
+                            }
+                            if let Some(path) = &test_phase_log_path {
+                                let detail = status.code().map(|code| format!("exit_code={code};forced=false"))
+                                    .unwrap_or_else(|| "exit_code=unknown;forced=false".to_owned());
+                                let _ = write_gui_lifecycle_probe_phase(path, "backend_process_exit", Some(&detail));
+                            }
+                        }
+                        return;
+                    }
+                    Ok(None) => thread::sleep(Duration::from_millis(50)),
+                    Err(_) => break,
+                }
+            }
+            #[cfg(feature = "gui-lifecycle-probe")]
+            let forced_kill_requested = child.kill().is_ok();
+            #[cfg(not(feature = "gui-lifecycle-probe"))]
+            let _ = child.kill();
+            #[cfg(feature = "gui-lifecycle-probe")]
+            if let Some(path) = &test_phase_log_path {
+                let detail = format!("kill_succeeded={forced_kill_requested}");
+                let _ = write_gui_lifecycle_probe_phase(path, "backend_forced_kill_requested", Some(&detail));
+            }
+            if let Ok(status) = child.wait() {
+                #[cfg(not(feature = "gui-lifecycle-probe"))]
+                let _ = status;
+                #[cfg(feature = "gui-lifecycle-probe")]
+                {
+                    if let Ok(mut exit_code) = self.test_shutdown_exit_code.lock() {
+                        *exit_code = status.code();
+                    }
+                    if let Some(path) = &test_phase_log_path {
+                        let detail = status.code().map(|code| format!("exit_code={code};forced_kill_succeeded={forced_kill_requested}"))
+                            .unwrap_or_else(|| format!("exit_code=unknown;forced_kill_succeeded={forced_kill_requested}"));
+                        let _ = write_gui_lifecycle_probe_phase(path, "backend_process_exit", Some(&detail));
+                    }
+                }
+            }
+        }
+    }
+}
+
+impl Drop for BackendRuntime {
+    fn drop(&mut self) {
+        self.shutdown();
+    }
+}
+
+#[cfg(debug_assertions)]
+fn backend_command_paths() -> Result<(PathBuf, PathBuf), String> {
+    let backend_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../backend");
+    let python = backend_dir.join(".venv/Scripts/python.exe");
+    if !python.is_file() {
+        return Err(format!(
+            "Project-local Python environment is missing: {}",
+            python.display()
+        ));
+    }
+    Ok((python, backend_dir))
+}
+
+#[cfg(not(debug_assertions))]
+fn backend_command_paths() -> Result<(PathBuf, PathBuf), String> {
+    Err("The packaged backend sidecar is added in the installer sprint".to_owned())
+}
+
+#[tauri::command]
+fn backend_health(backend: State<'_, BackendRuntime>) -> Result<HealthResponse, String> {
+    backend.health()
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let app = tauri::Builder::default()
+        .setup(|app| {
+            let app_data_dir = app.path().app_data_dir()?;
+            let backend = BackendRuntime::start(&app_data_dir)
+                .map_err(|error| io::Error::new(io::ErrorKind::Other, error))?;
+            app.manage(backend);
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![backend_health])
+        .build(tauri::generate_context!())
+        .expect("Kardo desktop runtime failed");
+    app.run(|app_handle, event| {
+        if matches!(event, RunEvent::Exit) {
+            app_handle.state::<BackendRuntime>().shutdown();
+        }
+    });
+}
+
+#[cfg(feature = "gui-lifecycle-probe")]
+#[derive(Default, Serialize)]
+struct GuiLifecycleProbeReport {
+    webview_user_data_dir: Option<PathBuf>,
+    lifecycle_trace_path: Option<PathBuf>,
+    webview_profile_created: bool,
+    webview_document_scripts_ready: bool,
+    webview_creation_error: Option<String>,
+    setup_completed: bool,
+    window_close_requested: bool,
+    window_close_call_succeeded: bool,
+    run_event_exit: bool,
+    watchdog_triggered: bool,
+    stdin_shutdown_sent: bool,
+    backend_pid: Option<u32>,
+    backend_exit_code: Option<i32>,
+    backend_pid_absent: Option<bool>,
+    passed: bool,
+}
+
+#[cfg(feature = "gui-lifecycle-probe")]
+fn write_gui_lifecycle_probe_report(path: &Path, report: &GuiLifecycleProbeReport) -> bool {
+    serde_json::to_vec_pretty(report)
+        .ok()
+        .is_some_and(|json| fs::write(path, json).is_ok())
+}
+
+#[cfg(feature = "gui-lifecycle-probe")]
+fn write_gui_lifecycle_probe_phase(path: &Path, phase: &str, detail: Option<&str>) -> bool {
+    let timestamp_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_millis())
+        .unwrap_or_default();
+    let record = serde_json::json!({
+        "timestamp_unix_ms": timestamp_ms,
+        "windows_thread_id": gui_lifecycle_probe_windows_thread_id(),
+        "phase": phase,
+        "detail": detail,
+    });
+    let Ok(bytes) = serde_json::to_vec(&record) else {
+        return false;
+    };
+    let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(path) else {
+        return false;
+    };
+    file.write_all(&bytes)
+        .and_then(|()| file.write_all(b"\n"))
+        .and_then(|()| file.flush())
+        .is_ok()
+}
+
+#[cfg(all(feature = "gui-lifecycle-probe", target_os = "windows"))]
+fn gui_lifecycle_probe_windows_thread_id() -> Option<u32> {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetCurrentThreadId() -> u32;
+    }
+    Some(unsafe { GetCurrentThreadId() })
+}
+
+#[cfg(all(feature = "gui-lifecycle-probe", not(target_os = "windows")))]
+fn gui_lifecycle_probe_windows_thread_id() -> Option<u32> {
+    None
+}
+
+#[cfg(feature = "gui-lifecycle-probe")]
+fn gui_lifecycle_probe_pid_absent(pid: u32) -> Option<bool> {
+    use std::{ffi::c_void, mem::size_of};
+
+    #[repr(C)]
+    struct ProcessEntry32W {
+        size: u32,
+        usage: u32,
+        process_id: u32,
+        default_heap_id: usize,
+        module_id: u32,
+        thread_count: u32,
+        parent_process_id: u32,
+        base_priority: i32,
+        flags: u32,
+        exe_file: [u16; 260],
+    }
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn CreateToolhelp32Snapshot(flags: u32, process_id: u32) -> *mut c_void;
+        fn Process32FirstW(snapshot: *mut c_void, entry: *mut ProcessEntry32W) -> i32;
+        fn Process32NextW(snapshot: *mut c_void, entry: *mut ProcessEntry32W) -> i32;
+        fn CloseHandle(handle: *mut c_void) -> i32;
+        fn GetLastError() -> u32;
+    }
+
+    const TH32CS_SNAPPROCESS: u32 = 0x0000_0002;
+    const ERROR_NO_MORE_FILES: u32 = 18;
+    let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
+    if snapshot.is_null() || snapshot as isize == -1 {
+        return None;
+    }
+
+    let mut entry = ProcessEntry32W {
+        size: size_of::<ProcessEntry32W>() as u32,
+        usage: 0,
+        process_id: 0,
+        default_heap_id: 0,
+        module_id: 0,
+        thread_count: 0,
+        parent_process_id: 0,
+        base_priority: 0,
+        flags: 0,
+        exe_file: [0; 260],
+    };
+    let mut result = None;
+    let mut has_entry = unsafe { Process32FirstW(snapshot, &mut entry) } != 0;
+    if !has_entry && unsafe { GetLastError() } == ERROR_NO_MORE_FILES {
+        result = Some(true);
+    }
+    while has_entry {
+        if entry.process_id == pid {
+            result = Some(false);
+            break;
+        }
+        has_entry = unsafe { Process32NextW(snapshot, &mut entry) } != 0;
+        if !has_entry && unsafe { GetLastError() } == ERROR_NO_MORE_FILES {
+            result = Some(true);
+        }
+    }
+    unsafe { CloseHandle(snapshot) };
+    result
+}
+
+/// Runs a real Tauri/Wry lifecycle probe from the probe executable's OS main thread.
+/// This entrypoint is compiled only with the `gui-lifecycle-probe` feature.
+#[cfg(feature = "gui-lifecycle-probe")]
+pub fn run_gui_lifecycle_probe(data_dir: PathBuf, result_path: PathBuf) -> i32 {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let trace_path = result_path.with_extension("trace.jsonl");
+    std::env::set_var("KARDO_GUI_LIFECYCLE_TRACE", &trace_path);
+    let _ = write_gui_lifecycle_probe_phase(&trace_path, "probe_entry", None);
+    let mut context = tauri::generate_context!();
+    if !context.config().app.windows.iter().any(|window| window.label == "main") {
+        let _ = write_gui_lifecycle_probe_phase(
+            &trace_path,
+            "main_window_config_missing",
+            None,
+        );
+        return 4;
+    }
+
+    let backend_pid = Arc::new(Mutex::new(None));
+    let backend_exit_observer: Arc<Mutex<Option<Arc<Mutex<Option<i32>>>>>> =
+        Arc::new(Mutex::new(None));
+    let stdin_shutdown_observer: Arc<Mutex<Option<Arc<AtomicBool>>>> =
+        Arc::new(Mutex::new(None));
+    let setup_completed = Arc::new(AtomicBool::new(false));
+    let window_close_requested = Arc::new(AtomicBool::new(false));
+    let window_close_call_succeeded = Arc::new(AtomicBool::new(false));
+    let run_event_exit = Arc::new(AtomicBool::new(false));
+    let watchdog_triggered = Arc::new(AtomicBool::new(false));
+    let webview_creation_error: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
+
+    let setup_data_dir = data_dir.clone();
+    let webview_user_data_dir = data_dir.join("webview-user-data");
+    let setup_webview_profile_path = webview_user_data_dir.join("EBWebView");
+    let setup_webview_profile_created = Arc::new(AtomicBool::new(false));
+    let setup_webview_profile_created_flag = Arc::clone(&setup_webview_profile_created);
+    let setup_backend_pid = Arc::clone(&backend_pid);
+    let setup_exit_observer = Arc::clone(&backend_exit_observer);
+    let setup_shutdown_observer = Arc::clone(&stdin_shutdown_observer);
+    let setup_completed_flag = Arc::clone(&setup_completed);
+    let setup_window_close_requested = Arc::clone(&window_close_requested);
+    let setup_window_close_succeeded = Arc::clone(&window_close_call_succeeded);
+    let setup_watchdog_triggered = Arc::clone(&watchdog_triggered);
+    let setup_webview_creation_error = Arc::clone(&webview_creation_error);
+    let setup_trace_path = trace_path.clone();
+
+    let (exit_event_tx, exit_event_rx) = mpsc::channel();
+    let (watchdog_done_tx, watchdog_done_rx) = mpsc::channel();
+    let (close_done_tx, close_done_rx) = mpsc::channel();
+
+    let builder = tauri::Builder::default()
+        .setup(move |app| {
+            let _ = write_gui_lifecycle_probe_phase(
+                &setup_trace_path,
+                "tauri_setup_started",
+                None,
+            );
+            let app_handle = app.handle().clone();
+            let watchdog_trace_path = setup_trace_path.clone();
+            let watchdog_triggered_flag = Arc::clone(&setup_watchdog_triggered);
+            thread::spawn(move || {
+                if exit_event_rx
+                    .recv_timeout(Duration::from_secs(30))
+                    .is_err()
+                {
+                    watchdog_triggered_flag.store(true, Ordering::SeqCst);
+                    let _ = write_gui_lifecycle_probe_phase(
+                        &watchdog_trace_path,
+                        "watchdog_exit_requested",
+                        Some("timeout_seconds=30"),
+                    );
+                    app_handle.exit(98);
+                    let _ = write_gui_lifecycle_probe_phase(
+                        &watchdog_trace_path,
+                        "watchdog_exit_returned",
+                        Some("exit_code=98"),
+                    );
+                }
+                drop(app_handle);
+                let _ = watchdog_done_tx.send(());
+            });
+
+            let _ = write_gui_lifecycle_probe_phase(
+                &setup_trace_path,
+                "tauri_created_window_lookup_start",
+                Some("window_label=main"),
+            );
+            let window = match app.get_webview_window("main") {
+                Some(window) => {
+                    let _ = write_gui_lifecycle_probe_phase(
+                        &setup_trace_path,
+                        "tauri_created_window_lookup_succeeded",
+                        Some("window_label=main"),
+                    );
+                    window
+                }
+                None => {
+                    let error_message = "Tauri did not create configured main window".to_owned();
+                    if let Ok(mut stored_error) = setup_webview_creation_error.lock() {
+                        *stored_error = Some(error_message.clone());
+                    }
+                    let _ = write_gui_lifecycle_probe_phase(
+                        &setup_trace_path,
+                        "tauri_created_window_lookup_failed",
+                        Some(&error_message),
+                    );
+                    app.handle().exit(94);
+                    return Ok(());
+                }
+            };
+            setup_webview_profile_created_flag.store(
+                setup_webview_profile_path.is_dir(),
+                Ordering::SeqCst,
+            );
+
+            let _ = write_gui_lifecycle_probe_phase(
+                &setup_trace_path,
+                "backend_runtime_starting",
+                None,
+            );
+            let mut runtime = match BackendRuntime::start(&setup_data_dir) {
+                Ok(runtime) => runtime,
+                Err(error) => {
+                    let _ = write_gui_lifecycle_probe_phase(
+                        &setup_trace_path,
+                        "backend_runtime_start_failed",
+                        Some(&error),
+                    );
+                    app.handle().exit(92);
+                    return Ok(());
+                }
+            };
+            runtime.set_test_phase_log_path(&setup_trace_path);
+            let child_id = match runtime.child.lock() {
+                Ok(child) => child.id(),
+                Err(_) => {
+                    let _ = write_gui_lifecycle_probe_phase(
+                        &setup_trace_path,
+                        "backend_pid_lock_failed",
+                        None,
+                    );
+                    app.handle().exit(93);
+                    return Ok(());
+                }
+            };
+            if let Ok(mut pid) = setup_backend_pid.lock() {
+                *pid = Some(child_id);
+            }
+            if let Ok(mut observer) = setup_exit_observer.lock() {
+                *observer = Some(Arc::clone(&runtime.test_shutdown_exit_code));
+            }
+            if let Ok(mut observer) = setup_shutdown_observer.lock() {
+                *observer = Some(Arc::clone(&runtime.test_shutdown_command_sent));
+            }
+            let backend_ready_detail = format!("pid={child_id}");
+            let _ = write_gui_lifecycle_probe_phase(
+                &setup_trace_path,
+                "backend_runtime_ready",
+                Some(&backend_ready_detail),
+            );
+            app.manage(runtime);
+
+            let close_window = Arc::clone(&setup_window_close_requested);
+            let close_result = Arc::clone(&setup_window_close_succeeded);
+            let close_trace_path = setup_trace_path.clone();
+            thread::spawn(move || {
+                let navigation_deadline = Instant::now() + Duration::from_secs(10);
+                while Instant::now() < navigation_deadline {
+                    let navigation_ready = fs::read_to_string(&close_trace_path)
+                        .is_ok_and(|trace| trace.contains("\"phase\":\"tauri_created_window_lookup_succeeded\""));
+                    if navigation_ready {
+                        break;
+                    }
+                    thread::sleep(Duration::from_millis(50));
+                }
+                close_window.store(true, Ordering::SeqCst);
+                let _ = write_gui_lifecycle_probe_phase(
+                    &close_trace_path,
+                    "programmatic_window_close_requested",
+                    Some("window_label=main"),
+                );
+                let close_result_value = window.close();
+                let succeeded = close_result_value.is_ok();
+                close_result.store(succeeded, Ordering::SeqCst);
+                match close_result_value {
+                    Ok(()) => {
+                        let _ = write_gui_lifecycle_probe_phase(
+                            &close_trace_path,
+                            "programmatic_window_close_call_succeeded",
+                            None,
+                        );
+                    }
+                    Err(error) => {
+                        let error_message = error.to_string();
+                        let _ = write_gui_lifecycle_probe_phase(
+                            &close_trace_path,
+                            "programmatic_window_close_call_failed",
+                            Some(&error_message),
+                        );
+                    }
+                }
+                drop(window);
+                let _ = close_done_tx.send(());
+            });
+
+            setup_completed_flag.store(true, Ordering::SeqCst);
+            let _ = write_gui_lifecycle_probe_phase(
+                &setup_trace_path,
+                "tauri_setup_completed",
+                None,
+            );
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![backend_health]);
+
+    context.config_mut().app.app_directories_override = Some(
+        tauri::utils::config::AppDirectoriesOverride::Directories(
+            tauri::utils::config::AppDirectoryOverrides {
+                local_data: Some(webview_user_data_dir.clone()),
+                ..Default::default()
+            },
+        ),
+    );
+
+    let app = match builder.build(context) {
+        Ok(app) => app,
+        Err(error) => {
+            let error_message = error.to_string();
+            let _ = write_gui_lifecycle_probe_phase(
+                &trace_path,
+                "tauri_builder_failed",
+                Some(&error_message),
+            );
+            let report = GuiLifecycleProbeReport {
+                lifecycle_trace_path: Some(trace_path.clone()),
+                ..Default::default()
+            };
+            let _ = write_gui_lifecycle_probe_report(&result_path, &report);
+            return 2;
+        }
+    };
+
+    let _ = write_gui_lifecycle_probe_phase(&trace_path, "app_run_starting", None);
+    let exit_seen = Arc::clone(&run_event_exit);
+    let run_event_trace_path = trace_path.clone();
+    app.run(move |app_handle, event| {
+        if matches!(event, RunEvent::Exit) {
+            if let Some(backend) = app_handle.try_state::<BackendRuntime>() {
+                backend.shutdown();
+            }
+            exit_seen.store(true, Ordering::SeqCst);
+            let _ = write_gui_lifecycle_probe_phase(
+                &run_event_trace_path,
+                "run_event_exit",
+                None,
+            );
+            let _ = exit_event_tx.send(());
+
+            let watchdog_finished = watchdog_done_rx
+                .recv_timeout(Duration::from_secs(3))
+                .is_ok();
+            let close_worker_finished = close_done_rx
+                .recv_timeout(Duration::from_secs(3))
+                .is_ok();
+            let trace_contents = fs::read_to_string(&run_event_trace_path).unwrap_or_default();
+            // Tauri's Ready/setup callback runs only after configured windows are built.
+            // Wry waits for each AddScript completion and propagates callback errors before
+            // returning, so finding the configured window here proves registration passed.
+            let webview_document_scripts_ready = trace_contents
+                .contains("\"phase\":\"tauri_created_window_lookup_succeeded\"");
+            let exit_code_observer = backend_exit_observer
+                .lock()
+                .ok()
+                .and_then(|observer| observer.clone());
+            let backend_exit_code = exit_code_observer
+                .and_then(|observer| observer.lock().ok().and_then(|code| *code));
+            let pid = backend_pid.lock().ok().and_then(|pid| *pid);
+            let backend_pid_absent = pid.and_then(gui_lifecycle_probe_pid_absent);
+            let shutdown_sent_flag = stdin_shutdown_observer
+                .lock()
+                .ok()
+                .and_then(|observer| observer.clone());
+            let sent_shutdown = shutdown_sent_flag
+                .map(|flag| flag.load(Ordering::SeqCst))
+                .unwrap_or(false);
+            let window_closed = window_close_call_succeeded.load(Ordering::SeqCst);
+            let exited = run_event_exit.load(Ordering::SeqCst);
+            let watchdog = watchdog_triggered.load(Ordering::SeqCst);
+            let setup_ok = setup_completed.load(Ordering::SeqCst);
+            let webview_profile_created =
+                setup_webview_profile_created.load(Ordering::SeqCst);
+            let passed = webview_profile_created
+                && setup_ok
+                && window_close_requested.load(Ordering::SeqCst)
+                && window_closed
+                && exited
+                && !watchdog
+                && watchdog_finished
+                && close_worker_finished
+                && webview_document_scripts_ready
+                && sent_shutdown
+                && backend_exit_code == Some(0)
+                && backend_pid_absent == Some(true);
+            let report = GuiLifecycleProbeReport {
+                webview_user_data_dir: Some(webview_user_data_dir.clone()),
+                lifecycle_trace_path: Some(run_event_trace_path.clone()),
+                webview_profile_created,
+                webview_document_scripts_ready,
+                webview_creation_error: webview_creation_error
+                    .lock()
+                    .ok()
+                    .and_then(|error| error.clone()),
+                setup_completed: setup_ok,
+                window_close_requested: window_close_requested.load(Ordering::SeqCst),
+                window_close_call_succeeded: window_closed,
+                run_event_exit: exited,
+                watchdog_triggered: watchdog,
+                stdin_shutdown_sent: sent_shutdown,
+                backend_pid: pid,
+                backend_exit_code,
+                backend_pid_absent,
+                passed,
+            };
+            if !write_gui_lifecycle_probe_report(&result_path, &report) {
+                eprintln!("GUI lifecycle probe could not write its result report.");
+                return;
+            }
+            println!("{}", serde_json::to_string(&report).unwrap_or_else(|_| "{}".to_owned()));
+        }
+    });
+    unreachable!("Tao App::run terminates the process after the event loop exits")
+}
+
+#[cfg(test)]
+mod backend_runtime_integration_tests {
+    use super::BackendRuntime;
+    use std::fs;
+    use std::io::Write;
+    use std::path::PathBuf;
+    use std::process::Command;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::mpsc;
+    use std::sync::{Arc, Mutex};
+    use std::thread;
+    use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+    use tauri::{Manager, RunEvent};
+    use ureq::{Agent, Error};
+
+    struct TemporaryDataDir(PathBuf);
+
+    impl TemporaryDataDir {
+        fn new() -> Self {
+            let nonce = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .expect("system clock must be after UNIX epoch")
+                .as_nanos();
+            let path = std::env::temp_dir().join(format!(
+                "kardo-backend-runtime-test-{}-{nonce}",
+                std::process::id()
+            ));
+            fs::create_dir_all(&path).expect("temporary test data directory must be created");
+            Self(path)
+        }
+    }
+
+    impl Drop for TemporaryDataDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn backend_runtime_authenticates_health_and_shuts_down_cleanly() {
+        let data_dir = TemporaryDataDir::new();
+        let runtime = BackendRuntime::start(&data_dir.0)
+            .expect("real BackendRuntime should start and emit its readiness message");
+        let client = Agent::config_builder()
+            .timeout_global(Some(Duration::from_secs(3)))
+            .build()
+            .new_agent();
+        let live_url = format!("http://127.0.0.1:{}/health/live", runtime.port);
+
+        let live = client
+            .get(&live_url)
+            .call()
+            .expect("live health endpoint should respond before request timeout");
+        assert_eq!(live.status().as_u16(), 200);
+
+        let auth_url = format!("http://127.0.0.1:{}/api/health", runtime.port);
+        let unauthenticated = client.get(&auth_url).call();
+        assert!(
+            matches!(unauthenticated, Err(Error::StatusCode(401))),
+            "health endpoint must reject requests without a bearer token"
+        );
+
+        let health = runtime
+            .health()
+            .expect("BackendRuntime's in-memory per-run bearer token should authenticate");
+        assert_eq!(health.status, "ok");
+        assert_eq!(health.schema_version, 2);
+
+        {
+            let mut stdin = runtime.stdin.lock().expect("backend stdin lock must be available");
+            writeln!(stdin, "shutdown").expect("shutdown command should be sent over stdin");
+            stdin.flush().expect("shutdown command should be flushed");
+        }
+
+        let deadline = Instant::now() + Duration::from_secs(8);
+        let exit_status = loop {
+            let result = runtime
+                .child
+                .lock()
+                .expect("backend process lock must be available")
+                .try_wait()
+                .expect("backend process status should be readable");
+            if let Some(status) = result {
+                break status;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "backend should exit after the supported stdin shutdown request"
+            );
+            thread::sleep(Duration::from_millis(25));
+        };
+        assert_eq!(exit_status.code(), Some(0));
+    }
+
+}

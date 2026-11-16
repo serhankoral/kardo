@@ -1,0 +1,31 @@
+[package]
+name = "kardo-desktop"
+version = "0.1.0"
+description = "Kardo local-first agent orchestration desktop"
+authors = ["Kardo"]
+edition = "2021"
+
+[features]
+gui-lifecycle-probe = []
+
+[lib]
+name = "kardo_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "=2.7.2", features = [] }
+
+[dependencies]
+getrandom = "=0.3.4"
+serde = { version = "=1.0.228", features = ["derive"] }
+serde_json = "=1.0.145"
+tauri = { version = "=2.12.3", features = [] }
+ureq = { version = "=3.1.4", features = ["json"] }
+
+[[bin]]
+name = "kardo-gui-lifecycle-probe"
+path = "src/bin/kardo_gui_lifecycle_probe.rs"
+required-features = ["gui-lifecycle-probe"]
+test = false
+bench = false
+

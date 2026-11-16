@@ -1,0 +1,63 @@
+@import url("https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap");
+
+:root {
+  font-family: "Manrope", "Segoe UI", sans-serif;
+  color: #f0f3f7;
+  background: #101722;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  --muted: #91a0b2;
+  --mint: #a4e7cd;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; min-width: 680px; min-height: 100vh; }
+button { font: inherit; }
+
+.shell { display: flex; min-height: 100vh; background: radial-gradient(ellipse at 70% 44%, #1b2b37 0, #101722 58%); }
+.rail { width: 84px; min-height: 100vh; border-right: 1px solid #ffffff12; display: flex; align-items: center; flex-direction: column; padding: 26px 0; background: #0c121a88; }
+.brand-mark { width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center; color: #13211f; background: var(--mint); font-size: 21px; font-weight: 800; box-shadow: 0 0 26px #a4e7cd30; }
+.rail-caption { margin-top: 12px; font: 500 9px "DM Mono", monospace; letter-spacing: .22em; color: #7f8b9b; }
+.rail-indicator { width: 4px; height: 28px; margin-top: 58px; border-radius: 4px; background: var(--mint); box-shadow: 0 0 13px #a4e7cd88; }
+.workspace { flex: 1; min-width: 0; }
+.topbar { height: 76px; padding: 0 52px; border-bottom: 1px solid #ffffff12; display: flex; align-items: center; justify-content: space-between; }
+.breadcrumb { display: flex; gap: 12px; align-items: center; color: #8b98a8; font-size: 12px; }
+.breadcrumb strong { color: #e3e9ef; font-weight: 600; }
+.slash { color: #526172; }
+.local-badge { display: flex; align-items: center; gap: 9px; padding: 8px 12px; border: 1px solid #ffffff16; border-radius: 999px; color: #aebbc7; font-size: 11px; }
+.local-dot, .status-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--mint); box-shadow: 0 0 10px #a4e7cd80; }
+.content { width: min(720px, calc(100% - 104px)); margin: clamp(58px, 11vh, 120px) auto 0; }
+.eyebrow { color: var(--mint); font: 500 10px "DM Mono", monospace; letter-spacing: .14em; }
+h1 { margin: 21px 0 14px; font-size: clamp(38px, 5vw, 58px); line-height: 1.13; letter-spacing: -.055em; font-weight: 600; }
+h1 span { color: #9cb0bf; }
+.intro { max-width: 520px; margin: 0; color: var(--muted); font-size: 14px; line-height: 1.8; }
+.status-card { display: flex; align-items: center; gap: 16px; margin-top: 46px; padding: 20px; border: 1px solid #ffffff17; border-radius: 14px; background: linear-gradient(115deg, #1b2732dd, #16212be8); box-shadow: 0 24px 72px #00000022; }
+.status-icon { display: grid; place-items: center; width: 42px; height: 42px; flex: 0 0 auto; border-radius: 11px; background: #a4e7cd16; color: var(--mint); font-size: 20px; }
+.status-copy { flex: 1; min-width: 0; }
+.status-copy h2 { margin: 0 0 5px; color: #e8edf2; font-size: 13px; font-weight: 700; }
+.status-copy p { margin: 0; overflow-wrap: anywhere; color: #93a1b0; font-size: 11px; line-height: 1.6; }
+.status-pill { display: inline-flex; align-items: center; gap: 7px; padding: 7px 10px; border: 1px solid #a4e7cd27; border-radius: 999px; color: var(--mint); font: 500 10px "DM Mono", monospace; }
+.status-pill .status-dot { width: 6px; height: 6px; }
+.status-pill.is-pending { color: #e5c980; border-color: #e5c98030; }
+.status-pill.is-pending .status-dot { background: #e5c980; box-shadow: 0 0 10px #e5c98070; }
+.status-pill.is-error { color: #f1a4a4; border-color: #f1a4a430; }
+.status-pill.is-error .status-dot { background: #f1a4a4; box-shadow: 0 0 10px #f1a4a470; }
+.retry-button { margin: 14px 0 0 58px; padding: 8px 12px; color: #c3d0da; background: transparent; border: 1px solid #ffffff23; border-radius: 8px; cursor: pointer; font-size: 11px; }
+.retry-button:hover { background: #ffffff0c; }
+.retry-button:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
+.footer-note { display: flex; align-items: center; gap: 9px; margin: 30px 0 0 4px; color: #748293; font-size: 11px; }
+.lock-icon { color: var(--mint); font-size: 15px; }
+
+@media (max-width: 760px) {
+  .rail { width: 64px; }
+  .topbar { padding: 0 24px; }
+  .content { width: calc(100% - 48px); margin-top: 68px; }
+  .status-card { align-items: flex-start; flex-wrap: wrap; }
+  .status-pill { margin-left: 58px; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .status-card { animation: arrive .35s ease-out both; }
+  @keyframes arrive { from { opacity: 0; transform: translateY(7px); } to { opacity: 1; transform: translateY(0); } }
+}
