@@ -451,7 +451,7 @@ Belgelerin mevcut isim ve yollarını otomatik değiştirme; bunları yalnız **
 
 1. [x] Inspected the `E:\Kardo` workspace, `AGENTS.md`, `docs/progress.md`, sprint tasks, and Sprint 01/02-04 evidence. Did not rerun the successful GUI lifecycle test.
 2. [x] Compared the canonical local sprint order with this document. Local Sprint 02 is Security/Authorization, while this plan proposes GUI for Sprint 02. Per the plan's own precedence rule, keep canonical `tasks/SPRINT-NN.md` order; track the GUI shell as open work.
-3. [ ] A clean, secret-scanned checkpoint/branch has not been created. The worktree is broad and dirty; inventory its contents and secrets before checkpointing.
+3. [x] Created branch `work/sprint-05-omniroute` and local checkpoint `990d05a`. Reviewed the 81-file staged set; scanned 569 included text files with local secret-pattern checks. The only match was the synthetic test credential in `apps/backend/tests/test_omniroute.py`; no value was logged by the scanner.
 4. [ ] The GUI and central Settings shell are not yet verified with real backend integration. Schedule this in the appropriate dependency-ordered sprint; do not count a static mock as done.
 5. [~] Added a read-only loopback OmniRoute API contract and catalog/profile validation (`docs/omniroute-integration.md`). Multi-account/quota schema, secure credential store, and desktop Configuration Manager integration remain open.
 6. [~] Sprint 02-04 DoD and test results are recorded in task documents and `docs/progress.md`. Sprint 05 evidence and open gates are recorded; HANDOFF is still open.
@@ -488,5 +488,5 @@ This section tracks the section 14 actions against local evidence; historical su
 - Sprint 04: protocol/session foundations COMPLETED; 25 tests reported. Authenticated live model turn NOT TESTED.
 - Sprint 05: IN_PROGRESS. Added loopback-only health/catalog client and profile selection. Six targeted tests passed; full backend suite: 31 passed, 0 failed, 0 skipped. Local OmniRoute health reported 3.8.53; catalog returned 401. Existing global encryption-key warning was not changed. Live model catalog/route and process-ownership management remain open.
 - Plan conflict: this document suggests GUI as Sprint 02; canonical local Sprint 02 is security. Follow `AGENTS.md` and the local dependency order. GUI work remains open.
-- Git checkpoint: not created; existing dirty worktree is preserved.
+- Git checkpoint: branch `work/sprint-05-omniroute`, commit `990d05a`; no remote was configured or contacted.
 - No paid model call, global OmniRoute change, system policy change, Git commit/push, Setup build, or GitHub publication was performed.

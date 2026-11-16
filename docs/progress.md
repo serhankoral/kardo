@@ -534,3 +534,9 @@ Sprint 01 is complete by its acceptance criteria. The historical failure remains
 - Live read-only check: installed OmniRoute 3.8.53 loopback health was healthy; model catalog returned HTTP 401. The existing global OmniRoute encryption-key warning was not changed. No provider/model catalog or live route was verified, and no paid request was made.
 - Updated `tasks/SPRINT-05.md`, `docs/token-policy.md`, and added `docs/omniroute-integration.md`. Sprint 05 remains IN_PROGRESS pending a user credential flow, real catalog read/route, owned-service lifecycle boundary, and integration acceptance.
 - `Plan.md` ?14 now tracks done/partial/open start actions and ?16 records evidence. The Sprint 02 numbering conflict and open GUI work are recorded. No commit or push.
+
+
+### Plan checkpoint (2026-11-16)
+
+- Preserved the current project tree on branch `work/sprint-05-omniroute` with local checkpoint commit `990d05a` (`chore: checkpoint sprint 05 integration work`).
+- Reviewed the 81-file staged set. A local scanner checked 569 included text files for common provider-key/private-key/credential-assignment patterns; one match was the synthetic `test-inference-key` test fixture. This is a heuristic scan, not a complete history or binary-secret audit. No remote or push was used.
