@@ -1,9 +1,78 @@
-# Sprint 16A - Windows Build Runner and signed artifacts
+# Sprint 16A - Windows build runner and reproducible artifacts
 
-- **Goal:** Establish an authorized, reproducible Windows build/signing lane before installer and final Windows acceptance work.
-- **Dependencies:** Sprint 16; an authorized Windows CI/build provider and runner owner; approved Authenticode identity/signing service and manifest-key custody decisions. This sprint is planned before the existing Sprint 17 release outputs; existing sprint scopes remain unchanged.
-- **Work:** Evaluate a fresh Windows runner; preflight Rust 1.99.1 MSVC, Node/npm, Python, Windows SDK, WebView2, NSIS, policy compatibility, and network access; build Rust/Cargo/Tauri plus FastAPI/React; run the test suite; isolate PR validation from protected release jobs; sign all shipped executables and `Kardo-Setup-x64.exe`; verify signatures/hashes; generate SBOM, license notices, provenance, signed release manifest, and retained logs.
-- **Files:** CI workflow templates, pinned runner/toolchain setup, signing integration, artifact inventory/verification scripts, `Kardo-Setup-x64.exe` staging/release manifests, CI security documentation, test evidence.
-- **Tests:** An untrusted PR job cannot access signing identity; a protected release tag uses short-lived/managed signing authorization; clean ephemeral runner can execute representative Cargo build scripts under its existing policy; Python and frontend checks; `cargo check/test`; Tauri NSIS build; tampered, unsigned, wrong-publisher, invalid-timestamp, and hash-mismatched outputs are rejected; all shipped PE files and the final installer verify; clean Windows 11 setup/upgrade/rollback/uninstall checks preserve data.
-- **Acceptance:** No local security policy changes are needed; no signing key is stored on a runner or in source; builds are traceable to exact commit and lockfiles; every released PE artifact and final setup.exe passes signature and hash checks; an authorized clean Windows 11 acceptance run is recorded.
-- **Rollback:** Disable the release workflow and withdraw unsigned/unverified artifacts. Keep signed prior releases available and preserve source, logs, SBOMs, and test evidence. Do not modify endpoint policy or attempt an unsigned fallback.
+- **Status:** IN_PROGRESS (2026-11-17; user chose to defer code signing and first test an unsigned installer).
+- **Goal:** Establish a reproducible Windows build lane. Do not acquire, request, or apply a signing certificate as part of this sprint.
+- **Dependencies:** Sprint 16 complete. Public source publication remains authorized only after API keys, credentials, user data, and local operational records are scrubbed.
+- **Work:** Pin a hosted Windows runner and toolchain; build/test from an audited source revision; produce the ordinary Tauri Windows installer when application and backend sidecar packaging are ready; record artifact hash and unsigned status. Keep validation jobs isolated from any future signing/release workflow.
+- **Signing decision:** Explicitly deferred by user. First test the unsigned installer on Windows with default security settings. Do not disable SmartScreen, Smart App Control, Defender, or organizational policy. If Windows blocks the installer or app, stop and report the exact behavior before revisiting signing options. Microsoft Store MSIX signing remains an optional future route, not current sprint work.
+- **Files:** CI workflow, pinned runner/toolchain setup, artifact verification, build documentation, test evidence.
+- **Tests:** Clean Windows build; Python/frontend/Rust checks; Tauri bundle; hash verification; fresh Windows 11 install/launch/backend lifecycle/uninstall and user-data retention using default security settings. Record SmartScreen and Smart App Control outcomes separately.
+- **Acceptance:** Reproducible Windows artifact bound to an exact source revision and lockfiles; installer and app behavior tested on Windows; artifact hash and unsigned status recorded; no developer path or credentials embedded. No claim of trusted publisher identity.
+- **Rollback:** Withdraw unverified artifacts and restore the prior app version while preserving user data. Do not change endpoint policy or present an unsigned artifact as signed.
+
+## Current acceptance evidence - 2026-11-17
+
+| Criterion | Status | Evidence |
+|---|---|---|
+| Pinned Windows build workflow and locked inputs | PASS locally / BLOCKED hosted | `.github/workflows/windows-unsigned-build.yml` pins `windows-2025`, Action commit SHAs, Python/Node; Python build dependencies and npm/Cargo inputs are locked. Hosted workflow has not run. |
+| Frozen backend builds and starts without user Python | PASS | PyInstaller 6.22.3 one-file backend; smoke verified loopback health, temporary DB initialization, stdin `shutdown`, natural exit 0. SHA-256 `1e05741bd2fbd67042302ad271369155b70b43d15bc01e24976f7c588db5316f`. |
+| Desktop checks and NSIS packaging | PASS locally | `cargo check --locked` and `npm run tauri -- build --bundles nsis` passed. |
+| Unsigned installer artifact and integrity record | PASS locally | `dist/Kardo-Setup-x64.exe`, 19,224,611 bytes, SHA-256 `FA56C1541A106EFC868889C81D62C1A62064D9BA6FAD232F3CC850400D556A57`, Authenticode `NotSigned`. `dist/Kardo-Setup-x64.manifest.json` records source input digest, dirty Git state, recipe hashes, tool versions, lock hashes, and all three artifact hashes/statuses. |
+| Fresh install, GUI/backend launch and clean natural exit | PASS for this local user; separate Windows profile UNKNOWN | Silent installer returned 0; real Kardo window and loopback backend appeared; `CloseMainWindow` was accepted; app and both observed PyInstaller processes exited naturally with code 0; no observed descendant remained; `forced=false`. App-specific Kardo data path was newly created by the run. |
+| Uninstall and user data retention | PASS locally | Owned uninstaller returned 0; installation directory was removed; app database remained. Preserve `%APPDATA%\app.kardo.desktop`; do not remove test-created app data. |
+| SmartScreen / Smart App Control on a browser-downloaded file | UNKNOWN | Tested artifact was local and lacked Mark-of-the-Web; installation used silent mode. No security controls were changed or bypassed. |
+| Exact source-to-hosted-artifact reproducibility | BLOCKED | Local build is tied to a source manifest, but the hosted workflow has not run and commits remain deferred by user instruction. |
+
+**Sprint 16A remains IN_PROGRESS. Sprint 17 remains BLOCKED.** Open evidence is hosted CI/reproducibility and the default-security behavior for an Internet-marked download. No signing/certification work is in scope unless a real security block is observed and the user revisits the decision.
+
+## Targeted workflow verification update - 2026-11-17
+
+- CI artifact staging now compares the SHA-256 of the Tauri NSIS output with `dist/Kardo-Setup-x64.exe` before upload. The same comparison was executed against the existing local artifacts: PASS; both hashes are `FA56C1541A106EFC868889C81D62C1A62064D9BA6FAD232F3CC850400D556A57`. The existing manifest's installer hash and `NotSigned` record also matched. Manifest was regenerated after the workflow recipe changed; installer bytes were not rebuilt.
+- Workflow/YAML was reviewed manually. `actionlint`, `yamllint`, and a YAML parser are not available locally; no validation tool was installed. YAML parser validation is UNKNOWN, not PASS.
+- `git remote -v` is empty, and the final-batch commit policy is active. Hosted Actions cannot be triggered from this dirty tree without committing/pushing; CI remains UNKNOWN. No commit/push was made.
+- SmartScreen/Smart App Control was not exercised on the developer machine. Safe test method: use a disposable Windows 11 VM snapshot with default policies, download the actual installer through a browser from its HTTPS artifact source, observe warnings/blocks, and cancel at any warning/block. Do not click a bypass option or change policy. Such a CI artifact is not yet available.
+- An unrelated environment hook error was traced to Codex's global `notify`/`legacy_notify` integration and recorded in `docs/progress.md`; no project Git hook, Token Optimizer hook, or Impeccable failure was evidenced. Per repository guardrails, global hook configuration was not edited.
+
+## Evidence collected - 2026-11-17 (partial; sprint remains open)
+
+- Pinned PyInstaller `6.22.3` and build dependencies in `apps/backend/requirements-build.lock`. The one-file backend artifact was 16,798,302 bytes, SHA-256 `1e05741bd2fbd67042302ad271369155b70b43d15bc01e24976f7c588db5316f`, unsigned.
+- `apps/backend/scripts/smoke_frozen_backend.py`: startup, loopback health, temporary database initialization, stdin shutdown, and natural exit code 0 all PASS.
+- `cargo check --locked`: PASS. `npm run tauri -- build --bundles nsis`: PASS; frontend build passed and emitted the NSIS setup, 19,224,611 bytes, SHA-256 `FA56C1541A106EFC868889C81D62C1A62064D9BA6FAD232F3CC850400D556A57`, Authenticode `NotSigned`.
+- Silent install from local disk exited 0. The installed backend hash matched the packaged backend. A real main window and backend process tree appeared. Tauri resolved Windows known-folder paths rather than the supplied APPDATA environment override; it created persistent user data under `%APPDATA%\app.kardo.desktop`. This data was preserved and must not be deleted.
+- The app was closed with `CloseMainWindow`; the observed process tree was absent afterward, but process exit codes were not captured: UNKNOWN. The isolated-data assertion failed; SmartScreen/Smart App Control behavior is UNKNOWN because the local artifact had no Mark-of-the-Web and installation was silent.
+- The owned test uninstaller exited 0. Its temporary install directory was removed after cleanup delay, and the app database remained. No app processes remained.
+- The first build-script invocation used an incorrect relative Python path and failed; the corrected invocation passed. No Windows security setting, certificate, or Store account was changed. No commit or push was made.
+- Added `.github/workflows/windows-unsigned-build.yml` with a pinned `windows-2025` runner, pinned GitHub Action commit refs, read-only repository permissions, full backend/frontend/Rust build checks, unsigned-status/hash recording, and a short-retention build artifact. It has not run because the source has not been committed/pushed; CI result is UNKNOWN.
+- Remaining before 16A acceptance: reproducible runner/CI proof, a genuinely clean profile, captured GUI/backend natural exit codes, and a non-silent downloaded-file security-warning test. Do not repeat the previous test without changing the isolation method.
+
+### Exit-code evidence correction - 2026-11-17
+
+- A subsequent run captured Windows process handles before exit. The installed GUI window appeared with a loopback backend listener. `CloseMainWindow` was accepted; the app exited naturally with code 0; the PyInstaller backend parent and worker both exited naturally with code 0; no descendant remained; no force was used.
+- It reused the fresh Kardo app-data folder created by the earlier isolation failure, so it is not a clean isolated profile. The test install was uninstalled with exit code 0; its install directory was removed and app data remained.
+- Remote CI has not run; browser-download SmartScreen/Smart App Control behavior remains UNKNOWN. The GUI process tree evidence closes the previously missing exit codes for this local test only.
+- One temporary test-only cache directory remains after the environment rejected recursive cleanup; it was preserved. Do not delete the Kardo AppData database or Codex home created by this test.
+
+## Targeted completion update - 2026-11-17
+
+- Workflow static validation: **PASS** with official `actionlint` v1.7.12 for Windows AMD64. Binary checksum matched the official release checksum and GitHub artifact attestation verification succeeded. `actionlint .github/workflows/windows-unsigned-build.yml` exited 0. No hosted workflow was started.
+- Hash guard: **PASS**. Targeted PowerShell check returned 0 for matching source/staged hashes and 1 for mismatched hashes. Existing local installer and manifest hashes still match; installer was not rebuilt.
+- Hook: Codex passes `notify` JSON as a single process argument; documented notify configuration provides no file/stdin/IPC transport. Large JSON can fail process creation before any wrapper executes. As authorized for this task, only `notify` was removed from `C:\Users\Serhan\.codex\config.toml`. Backup: `C:\Users\Serhan\.codex\_backups\config.toml.pre-legacy-notify-disable-20261117T133842Z.bak`, SHA-256 `e6b91a11423b169b163a4dfe046c92edee51a94b4477917e95cc6352f08605a1`. TOML parse passed; all other config values remained equal and `hooks.json` hash was unchanged. `codex --version` passed. No after_agent lifecycle retest was performed; computer-use turn-ended notification from this legacy setting is now absent pending a supported host-side fix.
+- Hosted CI: **BLOCKED**. GitHub CLI authentication is active; `serhankoral/kardo` exists and is Private but has no default branch. Local Git has no remote and commits/pushes remain deferred to final batch. No hosted run or hosted artifact equivalence is claimed.
+- SmartScreen/AppControl: **UNKNOWN**. Smart App Control reported Off. Code Integrity enforcement status `2` means Enforced; user-mode enforcement status `0` means Off. Hyper-V VM inventory returned access denied, and `Win32_DeviceGuard` was unavailable in `root\cimv2`; no disposable VM/snapshot was verified and no browser/Mark-of-the-Web test was run. No security control changed.
+- Installer unchanged: `dist/Kardo-Setup-x64.exe`, 19,224,611 bytes, SHA-256 `FA56C1541A106EFC868889C81D62C1A62064D9BA6FAD232F3CC850400D556A57`, Authenticode `NotSigned`.
+- Gate: Sprint 16A **IN_PROGRESS**; Sprint 16B **IN_PROGRESS per latest user direction** (previous evidence retained for re-audit); Sprint 17 **BLOCKED**. No commit/push or installer/runtime retest.
+## Repository deletion and fresh-session hook check - 2026-11-17
+
+- GitHub: `gh repo view serhankoral/kardo` returned GraphQL “Could not resolve to a Repository”; authenticated account remains `serhankoral`. Local HEAD `449c2775e5e1be4d6780654ab638db169ec1d646`; no remote; 95 worktree entries. No reset, history edit, commit, push, or repository recreation.
+- CI dependency: hosted Actions requires a pushed workflow revision. An empty private repo alone cannot run this workflow. Since final-batch commit/push remains required, hosted CI and exact source-to-hosted-artifact reproduction are **BLOCKED**. Defer repository recreation until final delivery; do not count local actionlint/hash checks as hosted CI.
+- New CLI session: direct invocation of the installed `codex.ps1 exec --ephemeral --sandbox read-only --json` with a no-tool prompt returned `READY`, exit code 0, in 8.1 seconds. The global config had no `notify` key. No hook failure appeared in the command output. This validates a fresh CLI process with the safe workaround; it does not prove the existing app/CLI process has reloaded config.
+- Existing process: local log entry at 2026-11-17 13:47:55 UTC records `codex_core::hook_runtime`, `after_agent`, `legacy_notify`, WinError 206, process `pid:4008`, after config change at 13:38:42 UTC. The process creation timestamp predates the change. This is consistent with stale in-memory configuration in a long-lived process. It was not terminated; restart should occur naturally when the user next starts a new Codex app/CLI process.
+- Keep other hooks: `hooks.json` SHA-256 remains `9E9FA9C6EC89C727624C2613A7591F4F69FBD5131E1064A027EF8ED1111A4DED`; no other global hook/config key was edited in this verification.
+- SmartScreen/MOTW remains UNKNOWN; no isolated VM/snapshot was available. Sprint 16A IN_PROGRESS; Sprint 17 BLOCKED.
+## Authorized Hosted CI bootstrap - 2026-11-17
+
+- User approved early Private repo creation, safe initial commit/push, and necessary CI correction commits. Repo `serhankoral/kardo` is now **Private** and `origin` is set; no source push yet. Local branch `main` starts from the existing HEAD, preserving previous work branch and history.
+- No stable release or unsigned-installer Release is being created as part of this bootstrap.
+- Gitleaks history/worktree audit found only test-fixture false positives. A newly added key-shaped mock output was changed to an explicit placeholder; staged-diff secret scan is zero-findings. Build outputs, `.tools`, `dist`, credentials, DBs and logs are ignored.
+- Root README updated to current pre-release status. Targeted suites following the fixture edits: `test_ai_orchestrator.py` 14/14 PASS and `test_codex_adapter.py` 6/6 PASS.
+- Hosted CI is pending the first source push. After push, record workflow URL, result, artifact manifest/source identity, size and SHA-256. SmartScreen/MOTW remains UNKNOWN until tested in a safe isolated Windows 11 VM. Sprint 16A IN_PROGRESS; Sprint 17 BLOCKED.

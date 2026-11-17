@@ -39,7 +39,7 @@ struct HealthResponse {
 }
 
 impl BackendRuntime {
-    fn start(app_data_dir: &Path) -> Result<Self, String> {
+    fn start(app_data_dir: &Path, resource_dir: &Path) -> Result<Self, String> {
         fs::create_dir_all(app_data_dir)
             .map_err(|error| format!("Could not prepare Kardo app data: {error}"))?;
 
@@ -51,10 +51,9 @@ impl BackendRuntime {
             .map(|byte| format!("{byte:02x}"))
             .collect::<String>();
 
-        let (executable, backend_dir) = backend_command_paths()?;
+        let (executable, backend_dir) = backend_command_paths(resource_dir)?;
         let mut command = Command::new(executable);
         command
-            .args(["-m", "kardo_backend", "--port", "0"])
             .current_dir(&backend_dir)
             .env_clear()
             .env("KARDO_API_TOKEN", &token)
@@ -64,7 +63,13 @@ impl BackendRuntime {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
-        for variable in ["PATH", "SystemRoot", "WINDIR", "TEMP", "TMP", "LOCALAPPDATA"] {
+        #[cfg(debug_assertions)]
+        command.args(["-m", "kardo_backend"]);
+        command.args(["--port", "0"]);
+        // These user paths locate the official Codex CLI and reject overlap with global auth data.
+        for variable in [
+            "PATH", "SystemRoot", "WINDIR", "TEMP", "TMP", "LOCALAPPDATA", "APPDATA", "USERPROFILE",
+        ] {
             if let Some(value) = std::env::var_os(variable) {
                 command.env(variable, value);
             }
@@ -145,6 +150,58 @@ impl BackendRuntime {
             .into_body()
             .read_json()
             .map_err(|error| format!("Local backend returned an invalid health response: {error}"))
+    }
+
+    fn api_request(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<serde_json::Value>,
+    ) -> Result<serde_json::Value, String> {
+        self.api_request_with_header(method, path, body, None)
+    }
+
+    fn api_request_with_header(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<serde_json::Value>,
+        extra_header: Option<(&str, &str)>,
+    ) -> Result<serde_json::Value, String> {
+        let url = format!("http://127.0.0.1:{}{}", self.port, path);
+        let authorization = format!("Bearer {}", self.token);
+        let result = match (method, body) {
+            ("GET", None) => ureq::get(&url).header("Authorization", &authorization).call(),
+            ("POST", Some(value)) => {
+                let request = ureq::post(&url).header("Authorization", &authorization);
+                let request = if let Some((name, value)) = extra_header {
+                    request.header(name, value)
+                } else {
+                    request
+                };
+                request.send_json(value)
+            }
+            ("POST", None) => ureq::post(&url)
+                .header("Authorization", &authorization)
+                .send_empty(),
+            ("PUT", Some(value)) => ureq::put(&url)
+                .header("Authorization", &authorization)
+                .send_json(value),
+            ("DELETE", None) => ureq::delete(&url)
+                .header("Authorization", &authorization)
+                .call(),
+            _ => return Err("Unsupported local service request".to_owned()),
+        }
+        .map_err(|error| match error {
+            ureq::Error::StatusCode(status) => {
+                format!("Local Kardo service returned HTTP {status}")
+            }
+            _ => "Local Kardo service request failed".to_owned(),
+        })?;
+        result
+            .into_body()
+            .read_json()
+            .map_err(|_| "Local Kardo service returned an invalid response".to_owned())
     }
 
     #[cfg(feature = "gui-lifecycle-probe")]
@@ -240,7 +297,7 @@ impl Drop for BackendRuntime {
 }
 
 #[cfg(debug_assertions)]
-fn backend_command_paths() -> Result<(PathBuf, PathBuf), String> {
+fn backend_command_paths(_resource_dir: &Path) -> Result<(PathBuf, PathBuf), String> {
     let backend_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../backend");
     let python = backend_dir.join(".venv/Scripts/python.exe");
     if !python.is_file() {
@@ -253,8 +310,15 @@ fn backend_command_paths() -> Result<(PathBuf, PathBuf), String> {
 }
 
 #[cfg(not(debug_assertions))]
-fn backend_command_paths() -> Result<(PathBuf, PathBuf), String> {
-    Err("The packaged backend sidecar is added in the installer sprint".to_owned())
+fn backend_command_paths(resource_dir: &Path) -> Result<(PathBuf, PathBuf), String> {
+    let executable = resource_dir.join("kardo-backend.exe");
+    if !executable.is_file() {
+        return Err(format!(
+            "Packaged Kardo backend is missing: {}",
+            executable.display()
+        ));
+    }
+    Ok((executable, resource_dir.to_owned()))
 }
 
 #[tauri::command]
@@ -262,17 +326,543 @@ fn backend_health(backend: State<'_, BackendRuntime>) -> Result<HealthResponse, 
     backend.health()
 }
 
+#[tauri::command]
+fn omniroute_health(backend: State<'_, BackendRuntime>) -> Result<serde_json::Value, String> {
+    backend.api_request("GET", "/api/omniroute/health", None)
+}
+
+#[tauri::command]
+fn omniroute_save_credential(
+    credential: String,
+    backend: State<'_, BackendRuntime>,
+) -> Result<serde_json::Value, String> {
+    backend.api_request(
+        "PUT",
+        "/api/omniroute/credential",
+        Some(serde_json::json!({ "credential": credential })),
+    )
+}
+
+#[tauri::command]
+fn omniroute_delete_credential(
+    backend: State<'_, BackendRuntime>,
+) -> Result<serde_json::Value, String> {
+    backend.api_request("DELETE", "/api/omniroute/credential", None)
+}
+
+#[tauri::command]
+fn omniroute_models(backend: State<'_, BackendRuntime>) -> Result<serde_json::Value, String> {
+    backend.api_request("GET", "/api/omniroute/models", None)
+}
+
+#[tauri::command]
+fn omniroute_save_profile(
+    name: String,
+    preferred_model_ids: Vec<String>,
+    reasoning_effort: Option<String>,
+    backend: State<'_, BackendRuntime>,
+) -> Result<serde_json::Value, String> {
+    if !["kardo-default", "kardo-planner", "kardo-consultant", "kardo-local"]
+        .contains(&name.as_str())
+    {
+        return Err("Unknown OmniRoute profile".to_owned());
+    }
+    backend.api_request(
+        "PUT",
+        "/api/omniroute/profiles",
+        Some(serde_json::json!({
+            "name": name,
+            "preferred_model_ids": preferred_model_ids,
+            "reasoning_effort": reasoning_effort
+        })),
+    )
+}
+
+#[tauri::command]
+fn omniroute_select_profile(
+    profile_name: String,
+    backend: State<'_, BackendRuntime>,
+) -> Result<serde_json::Value, String> {
+    if !["kardo-default", "kardo-planner", "kardo-consultant", "kardo-local"]
+        .contains(&profile_name.as_str())
+    {
+        return Err("Unknown OmniRoute profile".to_owned());
+    }
+    backend.api_request(
+        "GET",
+        &format!("/api/omniroute/profiles/{profile_name}/selection"),
+        None,
+    )
+}
+
+#[tauri::command]
+fn omniroute_get_profile(
+    profile_name: String,
+    backend: State<'_, BackendRuntime>,
+) -> Result<serde_json::Value, String> {
+    if !["kardo-default", "kardo-planner", "kardo-consultant", "kardo-local"]
+        .contains(&profile_name.as_str())
+    {
+        return Err("Unknown OmniRoute profile".to_owned());
+    }
+    backend.api_request(
+        "GET",
+        &format!("/api/omniroute/profiles/{profile_name}"),
+        None,
+    )
+}
+
+#[tauri::command]
+fn local_status(backend: State<'_, BackendRuntime>) -> Result<serde_json::Value, String> {
+    backend.api_request("GET", "/api/local/status", None)
+}
+
+#[tauri::command]
+fn local_generate(
+    model: String,
+    prompt: String,
+    max_output_tokens: u32,
+    backend: State<'_, BackendRuntime>,
+) -> Result<serde_json::Value, String> {
+    if model.trim().is_empty() || model.len() > 256 || prompt.trim().is_empty()
+        || prompt.len() > 100_000 || !(1..=4096).contains(&max_output_tokens)
+    {
+        return Err("Invalid local generation request".to_owned());
+    }
+    backend.api_request(
+        "POST",
+        "/api/local/generate",
+        Some(serde_json::json!({
+            "model": model,
+            "prompt": prompt,
+            "max_output_tokens": max_output_tokens
+        })),
+    )
+}
+
+#[tauri::command]
+fn memory_save(
+    scope_type: String,
+    scope_id: String,
+    content: String,
+    provenance: String,
+    consent: bool,
+    backend: State<'_, BackendRuntime>,
+) -> Result<serde_json::Value, String> {
+    backend.api_request(
+        "POST", "/api/memory",
+        Some(serde_json::json!({
+            "scope_type": scope_type, "scope_id": scope_id, "content": content,
+            "provenance": provenance, "consent": consent
+        })),
+    )
+}
+
+#[tauri::command]
+fn memory_search(
+    query: String,
+    scope_type: String,
+    scope_id: String,
+    complexity: String,
+    backend: State<'_, BackendRuntime>,
+) -> Result<serde_json::Value, String> {
+    backend.api_request(
+        "POST", "/api/memory/search",
+        Some(serde_json::json!({
+            "query": query, "scope_type": scope_type, "scope_id": scope_id,
+            "complexity": complexity
+        })),
+    )
+}
+
+#[tauri::command]
+fn memory_set_obsidian_vault(
+    path: String,
+    backend: State<'_, BackendRuntime>,
+) -> Result<serde_json::Value, String> {
+    backend.api_request("PUT", "/api/memory/obsidian/vault", Some(serde_json::json!({"path": path})))
+}
+
+#[tauri::command]
+fn memory_export(memory_id: String, backend: State<'_, BackendRuntime>) -> Result<serde_json::Value, String> {
+    backend.api_request("POST", &format!("/api/memory/{memory_id}/export"), None)
+}
+
+#[tauri::command]
+fn mem0_status(backend: State<'_, BackendRuntime>) -> Result<serde_json::Value, String> {
+    backend.api_request("GET", "/api/memory/mem0/status", None)
+}
+
+#[tauri::command]
+fn mem0_save_credential(credential: String, backend: State<'_, BackendRuntime>) -> Result<serde_json::Value, String> {
+    backend.api_request("PUT", "/api/memory/mem0/credential", Some(serde_json::json!({"credential": credential})))
+}
+
+#[tauri::command]
+fn mem0_delete_credential(backend: State<'_, BackendRuntime>) -> Result<serde_json::Value, String> {
+    backend.api_request("DELETE", "/api/memory/mem0/credential", None)
+}
+
+#[tauri::command]
+fn mem0_search(
+    query: String,
+    scope_type: String,
+    scope_id: String,
+    consent_to_remote: bool,
+    backend: State<'_, BackendRuntime>,
+) -> Result<serde_json::Value, String> {
+    backend.api_request("POST", "/api/memory/mem0/search", Some(serde_json::json!({
+        "query": query, "scope_type": scope_type, "scope_id": scope_id,
+        "consent_to_remote": consent_to_remote
+    })))
+}
+
+#[tauri::command]
+fn tasks_list(backend: State<'_, BackendRuntime>) -> Result<serde_json::Value, String> {
+    backend.api_request("GET", "/api/tasks?resource=project%3Akardo&limit=100", None)
+}
+
+fn encode_path_segment(value: &str) -> String {
+    let mut encoded = String::new();
+    for byte in value.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            encoded.push(byte as char);
+        } else {
+            encoded.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    encoded
+}
+
+#[tauri::command]
+fn task_details(task_id: String, backend: State<'_, BackendRuntime>) -> Result<serde_json::Value, String> {
+    if task_id.is_empty() || task_id.len() > 512 {
+        return Err("Invalid task id".to_owned());
+    }
+    backend.api_request("GET", &format!("/api/tasks/{}", encode_path_segment(&task_id)), None)
+}
+
+#[tauri::command]
+fn task_orchestration(task_id: String, backend: State<'_, BackendRuntime>) -> Result<serde_json::Value, String> {
+    if task_id.is_empty() || task_id.len() > 512 {
+        return Err("Invalid task id".to_owned());
+    }
+    backend.api_request(
+        "GET",
+        &format!("/api/tasks/{}/orchestration", encode_path_segment(&task_id)),
+        None,
+    )
+}
+
+#[tauri::command]
+fn task_analyze(
+    task_id: String,
+    workspace: String,
+    model_group: String,
+    backend: State<'_, BackendRuntime>,
+) -> Result<serde_json::Value, String> {
+    if task_id.is_empty() || task_id.len() > 512 || workspace.trim().is_empty() || workspace.len() > 4096
+        || !matches!(model_group.as_str(), "codex-app-server" | "kardo-default" | "kardo-planner" | "kardo-consultant" | "kardo-local")
+    {
+        return Err("Invalid task analysis request".to_owned());
+    }
+    backend.api_request(
+        "POST",
+        &format!("/api/tasks/{}/orchestrator/analyze", encode_path_segment(&task_id)),
+        Some(serde_json::json!({"workspace": workspace, "model_group": model_group})),
+    )
+}
+
+#[tauri::command]
+fn task_consult_plan(
+    task_id: String,
+    plan_id: String,
+    workspace: String,
+    provider: String,
+    backend: State<'_, BackendRuntime>,
+) -> Result<serde_json::Value, String> {
+    if task_id.is_empty() || task_id.len() > 512 || plan_id.is_empty() || plan_id.len() > 512
+        || workspace.trim().is_empty() || workspace.len() > 4096
+        || !matches!(provider.as_str(), "codex-app-server" | "omniroute")
+    {
+        return Err("Invalid consultant request".to_owned());
+    }
+    backend.api_request(
+        "POST",
+        &format!("/api/tasks/{}/orchestrator/consult/{}", encode_path_segment(&task_id), encode_path_segment(&plan_id)),
+        Some(serde_json::json!({"workspace": workspace, "provider": provider})),
+    )
+}
+
+#[tauri::command]
+fn task_approve_plan(
+    task_id: String,
+    plan_id: String,
+    backend: State<'_, BackendRuntime>,
+) -> Result<serde_json::Value, String> {
+    if task_id.is_empty() || task_id.len() > 512 || plan_id.is_empty() || plan_id.len() > 512 {
+        return Err("Invalid plan approval request".to_owned());
+    }
+    backend.api_request(
+        "POST",
+        &format!("/api/tasks/{}/plans/{}/approve", encode_path_segment(&task_id), encode_path_segment(&plan_id)),
+        None,
+    )
+}
+
+#[tauri::command]
+fn task_execute(
+    task_id: String,
+    plan_id: String,
+    workspace: String,
+    backend: State<'_, BackendRuntime>,
+) -> Result<serde_json::Value, String> {
+    if task_id.is_empty() || task_id.len() > 512 || plan_id.is_empty() || plan_id.len() > 512
+        || workspace.trim().is_empty() || workspace.len() > 4096
+    {
+        return Err("Invalid executor request".to_owned());
+    }
+    backend.api_request(
+        "POST",
+        &format!("/api/tasks/{}/orchestrator/execute", encode_path_segment(&task_id)),
+        Some(serde_json::json!({"plan_id": plan_id, "workspace": workspace})),
+    )
+}
+
+#[tauri::command]
+fn task_cancel_execution(task_id: String, backend: State<'_, BackendRuntime>) -> Result<serde_json::Value, String> {
+    if task_id.is_empty() || task_id.len() > 512 {
+        return Err("Invalid executor cancellation request".to_owned());
+    }
+    backend.api_request(
+        "POST",
+        &format!("/api/tasks/{}/orchestrator/cancel", encode_path_segment(&task_id)),
+        Some(serde_json::json!({})),
+    )
+}
+
+#[tauri::command]
+fn codex_auth_status(backend: State<'_, BackendRuntime>) -> Result<serde_json::Value, String> {
+    backend.api_request("GET", "/api/codex/auth", None)
+}
+
+#[tauri::command]
+fn codex_login_start(backend: State<'_, BackendRuntime>) -> Result<serde_json::Value, String> {
+    backend.api_request("POST", "/api/codex/auth/login", Some(serde_json::json!({})))
+}
+
+#[tauri::command]
+fn task_create(
+    title: String,
+    prompt: String,
+    expected_artifact_path: Option<String>,
+    expected_artifact_sha256: Option<String>,
+    model_group: String,
+    idempotency_key: String,
+    backend: State<'_, BackendRuntime>,
+) -> Result<serde_json::Value, String> {
+    if title.trim().is_empty() || title.len() > 500 || prompt.trim().is_empty() || prompt.len() > 500_000
+        || !matches!(model_group.as_str(), "codex-app-server" | "kardo-default" | "kardo-planner" | "kardo-consultant" | "kardo-local")
+        || idempotency_key.trim().is_empty() || idempotency_key.len() > 200
+        || expected_artifact_path.is_some() != expected_artifact_sha256.is_some()
+        || expected_artifact_path.as_ref().is_some_and(|path| {
+            path.is_empty() || path.len() > 512 || path.contains('\\') || path.starts_with('/')
+                || path.split('/').any(|part| part.is_empty() || part == "." || part == "..")
+        })
+        || expected_artifact_sha256.as_ref().is_some_and(|hash| {
+            hash.len() != 64 || !hash.bytes().all(|byte| byte.is_ascii_hexdigit())
+        })
+    {
+        return Err("Invalid task request".to_owned());
+    }
+    backend.api_request_with_header(
+        "POST", "/api/tasks",
+        Some(serde_json::json!({
+            "resource": "project:kardo", "title": title, "prompt": prompt,
+            "model_group": model_group, "dependencies": [],
+            "expected_artifact": match (expected_artifact_path, expected_artifact_sha256) {
+                (Some(path), Some(sha256)) => Some(serde_json::json!({"path": path, "sha256": sha256})),
+                _ => None,
+            }
+        })),
+        Some(("Idempotency-Key", &idempotency_key)),
+    )
+}
+
+#[tauri::command]
+fn execution_capabilities(backend: State<'_, BackendRuntime>) -> Result<serde_json::Value, String> {
+    backend.api_request("GET", "/api/execution/capabilities", None)
+}
+
+#[tauri::command]
+fn execution_select(
+    preferred: String,
+    requires_isolation: bool,
+    backend: State<'_, BackendRuntime>,
+) -> Result<serde_json::Value, String> {
+    backend.api_request("POST", "/api/execution/select", Some(serde_json::json!({
+        "preferred": preferred, "requires_isolation": requires_isolation
+    })))
+}
+
+#[tauri::command]
+fn token_usage(scope_type: String, scope_id: String, backend: State<'_, BackendRuntime>) -> Result<serde_json::Value, String> {
+    if !["task", "agent", "model"].contains(&scope_type.as_str()) || scope_id.is_empty() || scope_id.len() > 512 {
+        return Err("Invalid token usage scope".to_owned());
+    }
+    backend.api_request(
+        "GET",
+        &format!("/api/tokens/usage/{}/{}", encode_path_segment(&scope_type), encode_path_segment(&scope_id)),
+        None,
+    )
+}
+
+#[tauri::command]
+fn get_locale(backend: State<'_, BackendRuntime>) -> Result<serde_json::Value, String> {
+    backend.api_request("GET", "/api/settings/locale", None)
+}
+
+#[tauri::command]
+fn set_locale(locale: String, backend: State<'_, BackendRuntime>) -> Result<serde_json::Value, String> {
+    if !["en", "tr"].contains(&locale.as_str()) {
+        return Err("Unsupported locale".to_owned());
+    }
+    backend.api_request("PUT", "/api/settings/locale", Some(serde_json::json!({"locale": locale})))
+}
+
+#[tauri::command]
+fn gemini_notebook_status(backend: State<'_, BackendRuntime>) -> Result<serde_json::Value, String> {
+    backend.api_request("GET", "/api/notebook/status", None)
+}
+
+#[tauri::command]
+fn gemini_notebook_configure(client_id: String, backend: State<'_, BackendRuntime>) -> Result<serde_json::Value, String> {
+    backend.api_request("PUT", "/api/notebook/oauth-client", Some(serde_json::json!({"client_id": client_id})))
+}
+
+#[tauri::command]
+fn gemini_notebook_oauth_start(backend: State<'_, BackendRuntime>) -> Result<serde_json::Value, String> {
+    backend.api_request("POST", "/api/notebook/oauth/start", Some(serde_json::json!({})))
+}
+
+#[tauri::command]
+fn gemini_notebook_list(backend: State<'_, BackendRuntime>) -> Result<serde_json::Value, String> {
+    backend.api_request("GET", "/api/notebook/notebooks?page_size=50", None)
+}
+
+#[tauri::command]
+fn gemini_notebook_disable(backend: State<'_, BackendRuntime>) -> Result<serde_json::Value, String> {
+    backend.api_request("DELETE", "/api/notebook/connection", None)
+}
+
+#[tauri::command]
+fn open_google_oauth_url(url: String) -> Result<(), String> {
+    if url.len() > 8192 || !url.starts_with("https://accounts.google.com/o/oauth2/v2/auth?")
+        || url.chars().any(char::is_control)
+    {
+        return Err("Unsupported external URL".to_owned());
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        let verb: Vec<u16> = std::ffi::OsStr::new("open").encode_wide().chain(Some(0)).collect();
+        let target: Vec<u16> = std::ffi::OsStr::new(&url).encode_wide().chain(Some(0)).collect();
+        #[link(name = "shell32")]
+        unsafe extern "system" {
+            fn ShellExecuteW(hwnd: *mut std::ffi::c_void, operation: *const u16, file: *const u16,
+                parameters: *const u16, directory: *const u16, show_command: i32) -> isize;
+        }
+        let result = unsafe { ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), target.as_ptr(),
+            std::ptr::null(), std::ptr::null(), 1) };
+        if result <= 32 { return Err("Could not open the system browser".to_owned()); }
+        return Ok(());
+    }
+    #[cfg(not(target_os = "windows"))]
+    Err("System browser opening is unsupported on this platform".to_owned())
+}
+
+#[tauri::command]
+fn open_codex_login_url(url: String) -> Result<(), String> {
+    let allowed_origin = url.starts_with("https://auth.openai.com/")
+        || url.starts_with("https://chatgpt.com/");
+    if url.len() > 8192 || !allowed_origin || url.contains('\\')
+        || url.chars().any(|character| character.is_control() || character.is_whitespace())
+    {
+        return Err("Unsupported external URL".to_owned());
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        let verb: Vec<u16> = std::ffi::OsStr::new("open").encode_wide().chain(Some(0)).collect();
+        let target: Vec<u16> = std::ffi::OsStr::new(&url).encode_wide().chain(Some(0)).collect();
+        #[link(name = "shell32")]
+        unsafe extern "system" {
+            fn ShellExecuteW(hwnd: *mut std::ffi::c_void, operation: *const u16, file: *const u16,
+                parameters: *const u16, directory: *const u16, show_command: i32) -> isize;
+        }
+        let result = unsafe { ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), target.as_ptr(),
+            std::ptr::null(), std::ptr::null(), 1) };
+        if result <= 32 { return Err("Could not open the system browser".to_owned()); }
+        return Ok(());
+    }
+    #[cfg(not(target_os = "windows"))]
+    Err("System browser opening is unsupported on this platform".to_owned())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
         .setup(|app| {
             let app_data_dir = app.path().app_data_dir()?;
-            let backend = BackendRuntime::start(&app_data_dir)
+            let resource_dir = app.path().resource_dir()?;
+            let backend = BackendRuntime::start(&app_data_dir, &resource_dir)
                 .map_err(|error| io::Error::new(io::ErrorKind::Other, error))?;
             app.manage(backend);
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![backend_health])
+        .invoke_handler(tauri::generate_handler![
+            backend_health,
+            omniroute_health,
+            omniroute_save_credential,
+            omniroute_delete_credential,
+            omniroute_models,
+            omniroute_save_profile,
+            omniroute_select_profile,
+            omniroute_get_profile,
+            local_status,
+            local_generate,
+            memory_save,
+            memory_search,
+            memory_set_obsidian_vault,
+            memory_export,
+            mem0_status,
+            mem0_save_credential,
+            mem0_delete_credential,
+            mem0_search,
+            tasks_list,
+            task_details,
+            task_orchestration,
+            task_analyze,
+            task_consult_plan,
+            task_approve_plan,
+            task_execute,
+            task_cancel_execution,
+            codex_auth_status,
+            codex_login_start,
+            task_create,
+            execution_capabilities,
+            execution_select,
+            token_usage,
+            get_locale,
+            set_locale,
+            gemini_notebook_status,
+            gemini_notebook_configure,
+            gemini_notebook_oauth_start,
+            gemini_notebook_list,
+            gemini_notebook_disable,
+            open_google_oauth_url,
+            open_codex_login_url
+        ])
         .build(tauri::generate_context!())
         .expect("Kardo desktop runtime failed");
     app.run(|app_handle, event| {
@@ -532,7 +1122,7 @@ pub fn run_gui_lifecycle_probe(data_dir: PathBuf, result_path: PathBuf) -> i32 {
                 "backend_runtime_starting",
                 None,
             );
-            let mut runtime = match BackendRuntime::start(&setup_data_dir) {
+            let mut runtime = match BackendRuntime::start(&setup_data_dir, &setup_data_dir) {
                 Ok(runtime) => runtime,
                 Err(error) => {
                     let _ = write_gui_lifecycle_probe_phase(
@@ -786,7 +1376,7 @@ mod backend_runtime_integration_tests {
     #[test]
     fn backend_runtime_authenticates_health_and_shuts_down_cleanly() {
         let data_dir = TemporaryDataDir::new();
-        let runtime = BackendRuntime::start(&data_dir.0)
+        let runtime = BackendRuntime::start(&data_dir.0, &data_dir.0)
             .expect("real BackendRuntime should start and emit its readiness message");
         let client = Agent::config_builder()
             .timeout_global(Some(Duration::from_secs(3)))

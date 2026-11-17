@@ -516,7 +516,16 @@ def redact_secrets(value: str) -> str:
 def redact_mapping(value):
     if isinstance(value, Mapping):
         return {
-            str(key): "[REDACTED]" if _SENSITIVE_KEY.search(str(key)) else redact_mapping(item)
+            str(key): "[REDACTED]" if (
+                _SENSITIVE_KEY.search(str(key))
+                and not (
+                    str(key).casefold() in {
+                        "input_tokens", "output_tokens", "total_tokens",
+                        "cached_input_tokens", "reasoning_output_tokens",
+                    }
+                    and isinstance(item, int) and not isinstance(item, bool) and item >= 0
+                )
+            ) else redact_mapping(item)
             for key, item in value.items()
         }
     if isinstance(value, list):

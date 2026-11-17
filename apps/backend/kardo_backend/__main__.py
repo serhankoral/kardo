@@ -34,7 +34,8 @@ async def serve(configuration: Settings, port: int) -> None:
     )
 
     def read_shutdown_request() -> None:
-        if sys.stdin.readline().strip() == "shutdown":
+        command = sys.stdin.readline()
+        if command == "" or command.strip() == "shutdown":
             server.should_exit = True
 
     threading.Thread(target=read_shutdown_request, name="kardo-shutdown", daemon=True).start()

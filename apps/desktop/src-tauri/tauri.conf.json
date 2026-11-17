@@ -26,8 +26,11 @@
     }
   },
   "bundle": {
-    "active": false,
+    "active": true,
     "icon": ["icons/icon.ico"],
-    "targets": "nsis"
+    "targets": "nsis",
+    "resources": {
+      "../../backend/build/frozen-backend/kardo-backend.exe": "kardo-backend.exe"
+    }
   }
 }

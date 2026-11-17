@@ -7,18 +7,31 @@ import json
 import os
 import re
 import time
+from datetime import datetime, timezone
 from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Sequence
 
+from .agent_roles import AgentRole, role_policy, turn_approval_policy, turn_sandbox_policy
 from .database import connect
-from .security import WorkspaceBoundary, redact_mapping
+from .process_lifecycle import close_owned_descendants, process_creation_time, process_tree_snapshot
+from .security import SecurityError, WorkspaceBoundary, redact_mapping
 from .tasks import TaskError
 
 
 class CodexProtocolError(RuntimeError):
     pass
+
+
+def turn_status_type(status: object) -> str | None:
+    """Normalize Codex App Server's string status and object status shapes."""
+    if isinstance(status, str):
+        return status
+    if isinstance(status, dict):
+        value = status.get("type")
+        return value if isinstance(value, str) else None
+    return None
 
 
 @dataclass
@@ -33,9 +46,31 @@ class CodexAppServer:
         self._request_id = 0
         self._task_id: str | None = None
         self._turn_id: str | None = None
+        self._lease_token: str | None = None
         self._events: deque[dict[str, object]] = deque()
         self._rpc_lock = asyncio.Lock()
         self._stderr_task = asyncio.create_task(self._drain_stderr())
+        self.process_creation_time = process_creation_time(self.process.pid)
+        self.process_evidence: dict[str, object] = {
+            "root_pid": self.process.pid,
+            "root_creation_time": self.process_creation_time if self.process_creation_time is not None else "UNKNOWN",
+            "root_return_code": "pending",
+            "descendant_cleanup": {"status": "pending", "observed": [], "remaining": []},
+            "clean_close": False,
+            "snapshots": [],
+        }
+
+    async def capture_process_snapshot(self, stage: str) -> None:
+        snapshot = await asyncio.to_thread(
+            process_tree_snapshot, self.process.pid, self.process_creation_time,
+        )
+        records = self.process_evidence.setdefault("snapshots", [])
+        if isinstance(records, list):
+            records.append({
+                "stage": stage,
+                "captured_at": datetime.now(timezone.utc).isoformat(),
+                **snapshot,
+            })
 
     @classmethod
     async def start(
@@ -91,17 +126,32 @@ class CodexAppServer:
             raise
 
     async def start_thread(
-        self, task_id: str, workspace: Path, *, lease_token: str, boundary: WorkspaceBoundary
+        self, task_id: str, workspace: Path, *, lease_token: str | None, boundary: WorkspaceBoundary,
+        role: AgentRole | str = AgentRole.EXECUTOR,
+        replace_existing: bool = False,
     ) -> str:
-        self._assert_task_lease(task_id, lease_token)
-        if self._session(task_id) is not None:
+        try:
+            selected_role = role if isinstance(role, AgentRole) else AgentRole(role)
+        except (TypeError, ValueError) as exc:
+            raise CodexProtocolError("codex_role_invalid") from exc
+        self._assert_task_access(task_id, lease_token, read_only=selected_role is not AgentRole.EXECUTOR)
+        existing_session = self._session(task_id)
+        if existing_session is not None and not replace_existing:
             raise CodexProtocolError("codex_session_already_exists; use resume_thread")
         workspace = boundary.resolve(workspace, must_exist=True)
         if not workspace.is_dir():
             raise CodexProtocolError("codex_workspace_not_directory")
+        try:
+            policy = role_policy(selected_role)
+        except ValueError as exc:
+            raise CodexProtocolError("codex_role_invalid") from exc
         response = await self._request(
             "thread/start",
-            {"cwd": str(workspace.resolve()), "ephemeral": False},
+            {
+                "cwd": str(workspace.resolve()), "ephemeral": False,
+                "sandbox": "read-only", "approvalPolicy": "on-request",
+                "developerInstructions": policy.developer_instructions,
+            },
         )
         thread = response.get("thread")
         thread_id = thread.get("id") if isinstance(thread, dict) else None
@@ -109,55 +159,90 @@ class CodexAppServer:
             raise CodexProtocolError("codex_thread_id_missing")
         now = int(time.time())
         with connect(self.database_path) as connection:
-            connection.execute(
-                """INSERT INTO codex_sessions
-                   (task_id, thread_id, workspace, codex_version, status, created_at, updated_at)
-                   VALUES (?, ?, ?, ?, 'active', ?, ?)""",
-                (task_id, thread_id, str(workspace.resolve()), self.version, now, now),
-            )
+            if existing_session is None:
+                connection.execute(
+                    """INSERT INTO codex_sessions
+                       (task_id, thread_id, workspace, codex_version, status, created_at, updated_at, role)
+                       VALUES (?, ?, ?, ?, 'active', ?, ?, ?)""",
+                    (task_id, thread_id, str(workspace.resolve()), self.version, now, now, policy.role.value),
+                )
+            else:
+                connection.execute(
+                    """UPDATE codex_sessions SET thread_id=?, workspace=?, codex_version=?, status='active',
+                       updated_at=?, role=? WHERE task_id=?""",
+                    (thread_id, str(workspace.resolve()), self.version, now, policy.role.value, task_id),
+                )
             connection.commit()
         self._task_id = task_id
         return thread_id
 
-    async def resume_thread(self, task_id: str, *, lease_token: str) -> str:
+    async def resume_thread(
+        self, task_id: str, *, lease_token: str | None, role: AgentRole | str | None = None
+    ) -> str:
         session = self._session(task_id)
         if session is None:
             raise CodexProtocolError("codex_session_not_found")
-        self._assert_task_lease(task_id, lease_token)
         if session["codex_version"] != self.version:
             raise CodexProtocolError("codex_session_version_mismatch")
+        try:
+            policy = role_policy(role or session["role"])
+        except ValueError as exc:
+            raise CodexProtocolError("codex_role_invalid") from exc
+        self._assert_task_access(task_id, lease_token, read_only=policy.role is not AgentRole.EXECUTOR)
         await self._request(
             "thread/resume",
-            {"threadId": session["thread_id"], "cwd": session["workspace"]},
+            {
+                "threadId": session["thread_id"], "cwd": session["workspace"],
+                "sandbox": "read-only", "approvalPolicy": "on-request",
+                "developerInstructions": policy.developer_instructions,
+            },
         )
         with connect(self.database_path) as connection:
             connection.execute(
-                "UPDATE codex_sessions SET status = 'active', updated_at = ? WHERE task_id = ?",
-                (int(time.time()), task_id),
+                "UPDATE codex_sessions SET status = 'active', updated_at = ?, role = ? WHERE task_id = ?",
+                (int(time.time()), policy.role.value, task_id),
             )
             connection.commit()
         self._task_id = task_id
         return session["thread_id"]
 
-    async def start_turn(self, task_id: str, lease_token: str, prompt: str) -> str:
-        self._assert_task_lease(task_id, lease_token)
+    async def start_turn(self, task_id: str, lease_token: str | None, prompt: str) -> str:
         session = self._session(task_id)
         if session is None or session["status"] != "active":
             raise CodexProtocolError("codex_session_not_active")
+        try:
+            role_policy(session["role"])
+        except ValueError as exc:
+            raise CodexProtocolError("codex_role_invalid") from exc
+        self._assert_task_access(
+            task_id,
+            lease_token,
+            read_only=session["role"] in {AgentRole.CONSULTANT.value, AgentRole.PLANNER.value},
+        )
         if not prompt.strip() or len(prompt.encode("utf-8")) > 1_000_000:
             raise CodexProtocolError("codex_prompt_invalid")
         with connect(self.database_path) as connection:
+            role = connection.execute(
+                "SELECT role FROM codex_sessions WHERE task_id = ?", (task_id,)
+            ).fetchone()[0]
             turn_number = connection.execute(
                 "SELECT COUNT(*) + 1 FROM codex_turns WHERE task_id = ?", (task_id,)
             ).fetchone()[0]
-        response = await self._request(
-            "turn/start",
-            {
+        try:
+            policy = role_policy(role)
+        except ValueError as exc:
+            raise CodexProtocolError("codex_role_invalid") from exc
+        turn_params: dict[str, object] = {
                 "threadId": session["thread_id"],
                 "input": [{"type": "text", "text": prompt}],
                 "clientUserMessageId": f"kardo-{task_id}-{turn_number}",
-            },
-        )
+                "approvalPolicy": turn_approval_policy(policy.role),
+                "sandboxPolicy": turn_sandbox_policy(policy.role, Path(session["workspace"])),
+        }
+        if policy.output_schema is not None:
+            turn_params["outputSchema"] = policy.output_schema
+        self._lease_token = lease_token
+        response = await self._request("turn/start", turn_params)
         turn = response.get("turn")
         turn_id = turn.get("id") if isinstance(turn, dict) else None
         if not isinstance(turn_id, str) or not turn_id:
@@ -165,9 +250,9 @@ class CodexAppServer:
         now = int(time.time())
         with connect(self.database_path) as connection:
             connection.execute(
-                """INSERT INTO codex_turns(turn_id, task_id, status, started_at)
-                   VALUES (?, ?, 'running', ?)""",
-                (turn_id, task_id, now),
+                """INSERT INTO codex_turns(turn_id, task_id, status, started_at, role)
+                   VALUES (?, ?, 'running', ?, ?)""",
+                (turn_id, task_id, now, policy.role.value),
             )
             connection.commit()
         self._task_id = task_id
@@ -189,7 +274,9 @@ class CodexAppServer:
         while True:
             message = await self._read_message()
             if "id" in message and "method" in message:
-                await self._deny_server_request(message)
+                await self._handle_server_request(message)
+                if self._events:
+                    return self._events.popleft()
                 continue
             if "method" in message:
                 event = {"method": message["method"], "params": message.get("params", {})}
@@ -198,18 +285,49 @@ class CodexAppServer:
                 return event
 
     async def close(self) -> None:
+        await self.capture_process_snapshot("before_root_shutdown")
+        initial_tree = await asyncio.to_thread(
+            process_tree_snapshot, self.process.pid, self.process_creation_time,
+        )
+        root_forced_termination = False
         if self.process.returncode is None:
             if self.process.stdin is not None:
                 self.process.stdin.close()
             try:
                 await asyncio.wait_for(self.process.wait(), timeout=5)
             except TimeoutError:
+                root_forced_termination = True
                 self.process.terminate()
                 try:
                     await asyncio.wait_for(self.process.wait(), timeout=5)
                 except TimeoutError:
                     self.process.kill()
                     await self.process.wait()
+        later_tree = await asyncio.to_thread(
+            process_tree_snapshot, self.process.pid, self.process_creation_time,
+        )
+        observed = list(initial_tree.get("descendants", []))
+        if later_tree.get("status") == "captured":
+            observed.extend(later_tree.get("descendants", []))
+        cleanup = await asyncio.to_thread(
+            close_owned_descendants,
+            self.process.pid,
+            self.process_creation_time,
+            observed,
+        )
+        root_exited = self.process.returncode is not None
+        self.process_evidence.update({
+            "root_return_code": self.process.returncode if root_exited else "UNKNOWN",
+            "root_exit_verified": root_exited,
+            "root_forced_termination": root_forced_termination,
+            "initial_tree_status": initial_tree.get("status", "unknown"),
+            "descendant_cleanup": cleanup,
+            "clean_close": bool(
+                root_exited and not root_forced_termination
+                and cleanup.get("status") == "closed"
+                and not cleanup.get("terminated_pids")
+            ),
+        })
         if hasattr(self, "_stderr_task"):
             self._stderr_task.cancel()
             try:
@@ -233,6 +351,12 @@ class CodexAppServer:
         async with self._rpc_lock:
             return await self._request_unlocked(method, params)
 
+    async def account_read(self) -> dict[str, object]:
+        return await self._request("account/read", {"refreshToken": False})
+
+    async def account_login_start(self) -> dict[str, object]:
+        return await self._request("account/login/start", {"type": "chatgpt"})
+
     async def _request_unlocked(self, method: str, params: dict[str, object]) -> dict[str, object]:
         self._request_id += 1
         request_id = self._request_id
@@ -247,7 +371,7 @@ class CodexAppServer:
                     raise CodexProtocolError(f"codex_rpc_invalid_result:{method}")
                 return result
             if "method" in message and "id" in message:
-                await self._deny_server_request(message)
+                await self._handle_server_request(message)
             elif "method" in message:
                 event = {"method": message["method"], "params": message.get("params", {})}
                 await self._persist_event(event)
@@ -280,17 +404,76 @@ class CodexAppServer:
             raise CodexProtocolError("codex_protocol_invalid_message")
         return value
 
-    async def _deny_server_request(self, message: dict[str, object]) -> None:
+    async def _handle_server_request(self, message: dict[str, object]) -> None:
         method = str(message.get("method", "unknown"))
-        event = {"method": f"server_request:{method}", "params": message.get("params", {})}
-        await self._persist_event(event)
+        params = message.get("params")
+        params = params if isinstance(params, dict) else {}
+        if method == "item/commandExecution/requestApproval" and self._scoped_executor_request(params):
+            summary = self._approval_event_summary(params, decision="accept", reason_code=None)
+            await self._persist_event({"method": f"server_request:{method}", "params": summary})
+            await self._write({"id": message.get("id"), "result": {"decision": "accept"}})
+            return
+
+        reason = (
+            "codex_command_approval_out_of_scope"
+            if method == "item/commandExecution/requestApproval"
+            else "codex_user_approval_flow_not_connected"
+        )
+        await self._persist_event({
+            "method": f"server_request:{method}",
+            "params": self._approval_event_summary(params, decision="deny", reason_code=reason),
+        })
         await self._write(
             {
                 "id": message.get("id"),
-                "error": {"code": -32001, "message": "KARDO user approval flow is not connected"},
+                "error": {"code": -32001, "message": "KARDO approval scope rejected this request"},
             }
         )
-        self._events.append({"method": "approval_required", "params": redact_mapping(event)})
+        self._events.append({"method": "approval_required", "params": {"reason_code": reason}})
+
+    def _scoped_executor_request(self, params: dict[str, object]) -> bool:
+        task_id = self._task_id
+        if task_id is None or self._turn_id is None or self._lease_token is None:
+            return False
+        if params.get("kind") != "command" or params.get("turnId") != self._turn_id:
+            return False
+        if params.get("threadId") is None or params.get("availableDecisions") is None:
+            return False
+        if not isinstance(params["availableDecisions"], list) or "accept" not in params["availableDecisions"]:
+            return False
+        session = self._session(task_id)
+        if (
+            session is None
+            or session["role"] != AgentRole.EXECUTOR.value
+            or session["status"] != "active"
+            or params.get("threadId") != session["thread_id"]
+        ):
+            return False
+        try:
+            self._assert_task_access(task_id, self._lease_token, read_only=False)
+            cwd = params.get("cwd")
+            if not isinstance(cwd, str) or not cwd:
+                return False
+            workspace = WorkspaceBoundary(Path(session["workspace"]))
+            return workspace.resolve(cwd, must_exist=True).is_dir()
+        except (SecurityError, TaskError, OSError, ValueError):
+            return False
+
+    @staticmethod
+    def _approval_event_summary(
+        params: dict[str, object], *, decision: str, reason_code: str | None
+    ) -> dict[str, object]:
+        summary: dict[str, object] = {
+            "decision": decision,
+            "workspace_cwd": bool(params.get("cwd")),
+        }
+        for key in ("kind", "threadId", "turnId", "itemId"):
+            value = params.get(key)
+            if isinstance(value, str) and len(value) <= 256:
+                summary[key] = value
+        if reason_code is not None:
+            summary["reason_code"] = reason_code
+        return summary
 
     async def _persist_event(self, event: dict[str, object]) -> None:
         if self._task_id is None:
@@ -317,8 +500,8 @@ class CodexAppServer:
             return
         params = event.get("params", {})
         turn = params.get("turn", {}) if isinstance(params, dict) else {}
-        turn_status = turn.get("status", {}) if isinstance(turn, dict) else {}
-        status_type = turn_status.get("type") if isinstance(turn_status, dict) else None
+        turn_status = turn.get("status") if isinstance(turn, dict) else None
+        status_type = turn_status_type(turn_status)
         status = "interrupted" if status_type == "interrupted" else "failed" if status_type == "failed" else "completed"
         error = turn.get("error") if isinstance(turn, dict) else None
         error_json = json.dumps(redact_mapping(error), ensure_ascii=False) if error else None
@@ -336,16 +519,22 @@ class CodexAppServer:
         if status != "running":
             self._turn_id = None
 
-    def _assert_task_lease(self, task_id: str, lease_token: str | None = None) -> None:
+    def _assert_task_access(
+        self, task_id: str, lease_token: str | None, *, read_only: bool
+    ) -> None:
         with connect(self.database_path) as connection:
             row = connection.execute(
                 "SELECT status, lease_token, lease_expires_at FROM tasks WHERE task_id = ?", (task_id,)
             ).fetchone()
         if row is None:
             raise TaskError("task_not_found", status_code=404)
-        if row["status"] != "running" or row["lease_expires_at"] <= int(time.time()):
+        if lease_token is None:
+            if read_only and row["status"] in {"queued", "paused"}:
+                return
+            raise TaskError("task_lease_required")
+        if row["status"] != "running" or not row["lease_expires_at"] or row["lease_expires_at"] <= int(time.time()):
             raise TaskError("task_lease_expired")
-        if lease_token is not None and (not row["lease_token"] or not hmac.compare_digest(row["lease_token"], lease_token)):
+        if not row["lease_token"] or not hmac.compare_digest(row["lease_token"], lease_token):
             raise TaskError("task_lease_mismatch")
 
     def _session(self, task_id: str):

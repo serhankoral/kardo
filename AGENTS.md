@@ -18,9 +18,30 @@
 5. Do not mark a check successful unless it was run.
 6. Do not install software system-wide, elevate privileges, enable paid services, use credentials, sign code, or publish/push without the required user approval.
 
+## Sprint completion gate
+
+- Do not begin a sprint while any acceptance criterion in a dependency sprint is missing, failed, unknown, or unverified.
+- Before closing a sprint, compare every acceptance criterion with current source, test, runtime, or artifact evidence. Historical reports alone do not satisfy a criterion when current evidence is available and material.
+- Keep the sprint `IN_PROGRESS` while an actionable item remains. Mark it `BLOCKED` only when progress requires a user decision, credential, external permission, or unavailable environment; record the exact prerequisite and stop dependent sprints.
+- Do not weaken, silently defer, or relabel an unmet criterion as complete. Finish the missing work in the same sprint where possible, rerun only the affected checks, and update the task file, `docs/progress.md`, `Plan.md`, and handoff before advancing.
+- A sprint may explicitly document a non-goal only when its approved task scope excludes it. Unfinished work that its task or product acceptance requires remains a blocker.
+- Apply this gate to the whole dependency chain: do not begin or mark a later sprint complete to absorb unresolved acceptance work from an earlier sprint. Reopen the owning sprint, finish its gap, and rerun only the affected verification before advancing. An explicitly excluded or externally blocked item must be recorded with its owner, prerequisite, and dependent-sprint impact; it is not silently counted as complete.
+
 ## Quality
 
 - Pin application dependencies and toolchains.
 - Use argument arrays for subprocesses and timeouts for external processes.
 - Keep migrations versioned and test upgrade paths before changing persistence contracts.
 - Update module contracts, security notes, and ADRs when architecture changes.
+
+## GitHub delivery gate - 2026-11-17
+
+- The user reports that `serhankoral/kardo` was deleted. Verify the current remote state before relying on earlier reports. Do not recreate the repository before final delivery unless the user explicitly revises this timing rule.
+- Preserve the local Git history and all existing worktree changes. Do not reset, rewrite history, commit, or push; the user requires one final batch.
+- Hosted CI requires a repository with a pushed workflow revision. An empty private repository alone cannot execute the project workflow. Keep hosted CI BLOCKED while commits/push are deferred; do not create an empty repository as a substitute for a CI run.
+- At final delivery, recreate `serhankoral/kardo` as Private, then perform the authorized sanitized batch publication and release workflow. Never claim hosted CI or artifact equivalence before an actual run.
+## GitHub deployment authorization update - 2026-11-17 (supersedes prior timing rule)
+
+- The user explicitly authorized early creation of `serhankoral/kardo` as Private, safe initial source transfer, scoped commits/pushes, and any follow-up commits required for Hosted CI. The repository has now been created Private. Do not treat this authorization as permission to publish a stable release or change visibility.
+- Preserve all existing history and worktree changes; no reset, rewrite, or force-push. Push only the audited `main` branch and only after staged secret review.
+- Hosted CI has not passed until the actual GitHub Actions run completes. If a correction is needed, make the smallest change, add a regular commit, push, and rerun only the necessary workflow.

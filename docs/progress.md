@@ -441,16 +441,16 @@ The GUI lifecycle requirement remains open, so Sprint 01 is **not complete**. No
 
 #### Updated Sprint 01 acceptance status
 
-1. `App::run` OS main thread — **PASS** by source path (`main.rs` invokes app `run`; probe uses the test harness `run_return` on its entry thread). The probe's `ThreadId(1)` is a Rust ID, not a Windows TID.
-2. No `Builder::any_thread()` — **PASS** by source inspection.
-3. Real WebView window creation and programmatic close — **PASS** in the synchronous-wait, non-bypass probe.
-4. `RunEvent::Exit` — **PASS** in that run.
-5. BackendRuntime clean shutdown — **PASS**, `forced=false`.
-6. stdin `shutdown` — **PASS**.
-7. Backend exit code 0 — **PASS**.
-8. Backend and observed descendant PIDs absent after natural exit — **PASS** for the observed Toolhelp set (11 PIDs; backend and child explicitly observed; none in final snapshot). PID creation-time identity was not preserved, so that stronger check remains **UNKNOWN**.
-9. Probe natural exit 0 and `passed=true` — **PASS**.
-10. Sufficient evidence for all acceptance criteria — **UNKNOWN**: probe evidence is strong for the callback and lifecycle path, but the shipping executable's terminal `App::run` process-exit wrapper was not exercised and historical callback stall root cause remains UNKNOWN.
+1. `App::run` OS main thread ï¿½ **PASS** by source path (`main.rs` invokes app `run`; probe uses the test harness `run_return` on its entry thread). The probe's `ThreadId(1)` is a Rust ID, not a Windows TID.
+2. No `Builder::any_thread()` ï¿½ **PASS** by source inspection.
+3. Real WebView window creation and programmatic close ï¿½ **PASS** in the synchronous-wait, non-bypass probe.
+4. `RunEvent::Exit` ï¿½ **PASS** in that run.
+5. BackendRuntime clean shutdown ï¿½ **PASS**, `forced=false`.
+6. stdin `shutdown` ï¿½ **PASS**.
+7. Backend exit code 0 ï¿½ **PASS**.
+8. Backend and observed descendant PIDs absent after natural exit ï¿½ **PASS** for the observed Toolhelp set (11 PIDs; backend and child explicitly observed; none in final snapshot). PID creation-time identity was not preserved, so that stronger check remains **UNKNOWN**.
+9. Probe natural exit 0 and `passed=true` ï¿½ **PASS**.
+10. Sufficient evidence for all acceptance criteria ï¿½ **UNKNOWN**: probe evidence is strong for the callback and lifecycle path, but the shipping executable's terminal `App::run` process-exit wrapper was not exercised and historical callback stall root cause remains UNKNOWN.
 
 Sprint 01 stays **OPEN**: do not claim historical root cause or complete production-executable acceptance from this single probe. No commit/push or Sprint 02 work.
 
@@ -475,9 +475,9 @@ Sprint 01 stays **OPEN**: do not claim historical root cause or complete product
 
 #### Final verification
 
-- `cmd /d /c .tools\build.cmd` — **PASS**, feature-gated lifecycle probe built against registry Wry 0.57.2.
-- `cargo build --locked --bin kardo-desktop` — **PASS**, shipping binary built with registry Wry 0.57.2.
-- Final real GUI lifecycle probe — **PASS**, natural process exit 0, `passed=true`, no watchdog.
+- `cmd /d /c .tools\build.cmd` ï¿½ **PASS**, feature-gated lifecycle probe built against registry Wry 0.57.2.
+- `cargo build --locked --bin kardo-desktop` ï¿½ **PASS**, shipping binary built with registry Wry 0.57.2.
+- Final real GUI lifecycle probe ï¿½ **PASS**, natural process exit 0, `passed=true`, no watchdog.
 - Earlier compile attempts during probe edits caught a missing `mut` on `Context` and an `unsafe extern` declaration. Both were corrected; final targeted and production builds passed.
 - Standalone backend tests were not repeated. No test was run just to reconfirm an unchanged successful backend result.
 
@@ -540,3 +540,411 @@ Sprint 01 is complete by its acceptance criteria. The historical failure remains
 
 - Preserved the current project tree on branch `work/sprint-05-omniroute` with local checkpoint commit `990d05a` (`chore: checkpoint sprint 05 integration work`).
 - Reviewed the 81-file staged set. A local scanner checked 569 included text files for common provider-key/private-key/credential-assignment patterns; one match was the synthetic `test-inference-key` test fixture. This is a heuristic scan, not a complete history or binary-secret audit. No remote or push was used.
+
+
+### Commit policy update (2026-11-16)
+
+- User directed that all remaining commits be batched at final delivery. Do not create intermediate commits or rewrite existing history. Existing local checkpoints: `990d05a`, `449c277`. Current Sprint 05 changes after those checkpoints stay uncommitted.
+
+
+### Sprint 05 credential and desktop routing flow (2026-11-16)
+
+- Added Windows current-user DPAPI credential storage in `credential_store.py`; atomic encrypted-file replacement, format validation, delete, and fail-closed decryption. Added authenticated loopback API routes for health, credential save/delete, model discovery, profile save/read, and catalog-backed profile selection. No credential is returned to the WebView.
+- Added Tauri proxy commands and an OmniRoute panel with password input, secure save/removal, health check, catalog loading, capability-filtered profiles, advertised reasoning choices, and explicit selection resolution. The panel was built but not visually inspected because the Windows Computer Use surface could not establish the current browser URL.
+- Tests: full backend suite `python -m unittest discover -s tests -v` -> 35 passed, 0 failed, 0 skipped; Windows DPAPI roundtrip included. `npm run build` -> PASS. `cargo check --locked` -> PASS. `cargo fmt --check` -> could not run because `rustfmt` is not installed; no toolchain component was installed.
+- Local OmniRoute catalog authorization remains unverified: previously returned 401 without a KARDO-configured user credential. No model inference or paid request was made. Sprint 05 remains IN_PROGRESS.
+- All further commits are deferred to the final batch. Existing local commits `990d05a` and `449c277` remain unchanged; current changes are uncommitted.
+
+
+### Handoff and dependency gate (2026-11-16)
+
+- Added `docs/handoff.md` with current sprint state, exact checks, unresolved gates, and next actions. Sprint 05 remains IN_PROGRESS.
+- Sprints 06+ have not started because their local task dependencies require Sprint 05 completion. Live model catalog validation requires the user's provider credential through the KARDO UI; do not read global credential files or make inference calls without an allowed budget.
+- Visual inspection could not be completed because Windows Computer Use could not determine the active browser URL.
+- Per user instruction, all future commits are deferred to the final batch; no commit was made for current changes.
+
+
+### Tauri desktop runtime smoke (2026-11-16)
+
+- First `npm run tauri dev` attempt failed because Cargo had two binaries and no default. Added `default-run = "kardo-desktop"`; no dependency or lockfile change.
+- Next launch built and opened `kardo-desktop.exe`. The UI reported local backend Connected/schema 5 and OmniRoute health Healthy. The new panel was visually inspected; no credential was entered.
+- Closed the window through the title bar. `npm run tauri dev` exited 0; Vite listener ended. Process snapshot after exit showed no Kardo backend process created in this run; older unrelated Python processes from Nov 15 were left untouched. This is a smoke check, not the full GUI acceptance matrix.
+- All further commits remain deferred to final batch.
+
+
+- Correction: the later successful Tauri desktop screenshot/inspection in the 2026-11-16 runtime smoke supersedes the earlier Sprint 05 note that visual inspection was NOT TESTED.
+
+
+### Sprint 05 handoff for authenticated catalog (2026-11-16)
+- Rechecked the active Sprint 05 and Sprint 06 task files. Sprint 05 remains IN_PROGRESS; Sprint 06 was not started because its declared dependency is Sprint 05 completion.
+- Reused prior evidence: backend suite 35/35 passed; frontend production build passed; cargo check --locked passed; cargo fmt unavailable because rustfmt is absent; real Tauri dev smoke and panel visual inspection passed. No code changed in this continuation, so those tests were not repeated. `git diff --check` passed.
+- Started a fresh `npm run tauri dev` session and confirmed the Kardo window shows backend Connected/schema 5 and OmniRoute health Healthy, with credential unset. The window is left open for the user to enter their OmniRoute inference key in the app. Agent did not handle any credential.
+- After user entry, perform only authenticated catalog read and profile selection checks; do not issue model inference. Keep status IN_PROGRESS until that evidence is obtained. All further commits remain deferred to final delivery.
+
+
+### Sprint 05 live catalog acceptance and Sprint 06 start (2026-11-16)
+- User reported entering the OmniRoute API credential in KARDO and loading the model catalog. The live Tauri window confirmed credential configured, OmniRoute healthy, and 708 models loaded.
+- Saved/resolved `kardo-default` against the live catalog. UI confirmed: "Profile saved and resolved against the live model catalog" and "Selected for kardo-default: auto/best-coding". No model inference call was issued; no credential value was read or recorded.
+- Sprint 05 acceptance is PASS and status is COMPLETED. Provider mutation, account/quota management, and process lifecycle are excluded from the Sprint 05 read-only adapter and remain future work; no pre-existing global OmniRoute configuration/process was changed.
+- Sprint 06 is now IN_PROGRESS per its declared Sprint 05 dependency. No commit was created; all remaining commits are deferred to the final batch.
+
+
+### Sprint 06 token accounting (2026-11-16)
+- Added migration 0006 and `token_accounting.py`: task/agent/model input/output/total budgets, transaction-serialized reservations, auditable allow/deny/cancel/overrun decisions, and reported/estimated usage with one-way estimate-to-reported reconciliation. Budget removal is available for rollback.
+- Duplicate context detection stores only SHA-256 fingerprints and counters; raw prompt/context text is not persisted. Usage summaries keep estimates separate from provider-reported usage. Pricing remains unknown/not implemented.
+- Added deterministic no-network routing test; no classifier or provider request is made for ordinary profile resolution. Optional Token Optimizer compatibility check was not run or installed. No real model inference was issued.
+- Validation history: system-Python full-suite invocation failed because that interpreter lacks project dependencies; project `.venv` then exposed one stale schema-version assertion (expected 5, got 6), which was updated. Latest project-environment full suite: 44 tests passed, 0 failures/errors. `git diff --check` passed.
+- Sprint 06 acceptance PASS for its defined service contract; future provider/Codex execution integration and real usage reconciliation remain dependent on later orchestration work. No intermediate commit was created.
+
+
+### Sprint 07 orchestrator and planner guard (2026-11-16)
+- Added schema migration 0007, strict planner output validation, DAG checks, orchestration state machine, and authenticated local start/submit/read API contracts. Invalid planner payloads are not persisted.
+- Plan approval requires a one-use ADMIN approval bound to plan ID+digest. It only transitions the plan to ready; the task remains queued. A separate task.execute approval and live TaskService lease are required before the orchestrator can track execution.
+- Focused orchestration tests: 7 passed. Full backend suite: 51 passed, 0 failures/errors. One non-fatal socket ResourceWarning was emitted by Python unittest/mock during a test run; suite exit code was 0. No planner inference or provider call was run.
+- Sprint 07 acceptance PASS for the declared backend/state contract. Desktop plan preview/approval UX and model-generated planning are not implemented in this sprint and remain future integration work.
+
+### Sprint 08 executor and consultant roles (2026-11-16)
+- Added schema migration 0008 to persist Codex session and turn roles.
+- Executor turns use a workspace-only writable root, network disabled, and on-request approval. Consultant turns use read-only/no-network sandbox policy and a strict structured findings schema. Both paths still require the existing TaskService lease and use Codex app-server; there is no alternate provider fallback.
+- RPC errors are surfaced and a rejected turn start is not inserted into the turn ledger. Approval server requests remain fail-closed because desktop approval UI is not connected.
+- Focused Codex adapter tests: 4 passed. Full backend suite: 52 passed, 0 failed/errors; one non-fatal socket ResourceWarning in mocked OmniRoute test, process exit code 0. No live model inference was run.
+- Sprint 08 backend policy acceptance: PASS with UI role/approval integration and live inference explicitly unverified. No commit or push; commits remain deferred to final batch.
+
+### Sprint 09 local Ollama route (2026-11-16)
+- Added loopback-only Ollama version/model discovery and explicit bounded generate API; no cloud fallback. Added authenticated local endpoints and a desktop panel with read-only status plus manual Run locally action.
+- Host check: Ollama 0.40.16; installed `nomic-embed-text:latest` and `qwen2.5:1.5b`; Qwen availability PASS. One local generation returned `KARDO_LOCAL_OK` with 6 reported output tokens.
+- Tests: local adapter/API 5 passed; full backend suite 57 passed; `npm run build` PASS; `cargo check --locked` PASS; `git diff --check` PASS. No OmniRoute inference call.
+- Sprint 09 COMPLETED. Sprint 10 is next; no commit/push. GUI visual review was not run because computer-use was stopped by user.
+
+### Sprint 10 Memory and Obsidian (2026-11-16)
+- Added migration 0009, consented/redacted SQLite memory in global/project/agent/preferences scopes, relevance-ranked adaptive search limits, provenance, and authenticated APIs.
+- Added optional Mem0 REST search with DPAPI-protected per-user key, hashed scope ID, per-query remote consent, and bounded results. No Mem0 credential was configured; live API not tested. SQLite remains available without Mem0.
+- Added Obsidian folder selection and explicit non-overwriting Markdown export to a new KARDO note. Temporary-directory tests prove round-trip and existing-file preservation; user vault was not selected/touched.
+- Added Tauri proxy and desktop Memory controls. Backend suite 67 passed; npm build and cargo check --locked passed. Mem0 API key/real vault not tested, automatic context injection into Codex remains a later integration.
+- Sprint 10 completed at backend/UI contract level; no commit/push and all commits remain deferred.
+
+### Sprint 11 shared experience (2026-11-16)
+- Added schema migration 0010 and project-scoped evidence-backed experience records with provenance, outcome, confidence, stale and conflict flags.
+- Cross-project promotion requires successful test-backed evidence from at least two distinct projects. Standard promotion requires explicit approval. Failures remain project-local/searchable; contradictions are retained and block promotion.
+- Authenticated record/search/promotion endpoints and a documented service contract added. Full backend suite 71 passed; desktop build and cargo check --locked passed. No live models or external services used.
+- Sprint 11 COMPLETED. Sprint 12 is next; no commit or push.
+
+### Sprint 12 memory maintenance (2026-11-16)
+- Added migration 0011 and persisted daily/weekly/monthly schedule, report, and archive-copy records. A backend async loop checks due runs once per minute.
+- Daily reports duplicates/corrupt memory; weekly reports stale/conflicted experiences; monthly runs SQLite integrity_check and proposes archive candidates. All analysis is dry run. Explicit approval creates a snapshot copy without deleting or rewriting sources.
+- Failed/interrupted runs are persisted and retryable; startup marks leftover running reports interrupted. Schedules can be disabled. Full backend suite 77 passed; focused maintenance/API tests 6 passed.
+- Scheduler cadence tested through fake clock/API; no real 24h/7d/30d wait. No user data changed. Sprint 12 COMPLETED; Sprint 13 next; no commit/push.
+
+### Sprint 13 execution provider selection (2026-11-16)
+- Added capability discovery and policy selector for Windows, Docker, and WSL; explicit unavailable providers fail closed, and isolation policy requires Docker. Docker argv builder uses `--pull=never`, no network, read-only root, workspace-only mount, capability drop, and resource bounds.
+- Read-only environment check: Docker CLI/daemon 29.9.2 available; WSL contains only `docker-desktop`, excluded as workload distro. No install, service start, image pull, or container start.
+- Focused execution tests 5 passed; full backend suite 82 passed. Existing Windows ProcessBoundary remains authorization-bound. Container execution/cancellation/cleanup NOT TESTED.
+- Sprint 13 completed for selection contract. Sprint 14 next. No commit/push.
+### Sprint 14 desktop management interface (2026-11-16)
+- Added task detail/event-log and orchestration views, executor/consultant role descriptions, explicit fail-closed approval status, and display settings. Existing provider, local model, memory, token, and environment controls are reachable through accessible anchor navigation.
+- Locale persistence now uses authenticated `GET/PUT /api/settings/locale` backed by the existing `app_settings` SQLite table; allowed values are exactly `en` and `tr`. No migration was needed. Tauri commands validate locale before forwarding. The UI reports persistence errors.
+- Validation: `npm run build` PASS; `cargo check --locked` PASS; project `.venv` full backend suite 83 passed, 0 failed. One earlier invocation with system Python failed to import nine modules because that interpreter lacked `httpx`; the project virtual environment run passed.
+- Real Tauri dev window showed backend schema 11, OmniRoute healthy, and Ollama healthy. Accessibility tree exposed navigation/panels. Turkish selection survived app restart; locale was restored to English. No task was created and no provider inference was sent.
+- Sprint 14 COMPLETED for the read-only management UI. Interactive approval grant flow remains intentionally absent/fail-closed. Real task event-log rendering, UI API error states, keyboard-only operation, and narrow-window layout remain NOT TESTED. Sprint 15 is next; commits remain deferred; no push.
+### Sprint 15 NotebookLM integration research (2026-11-16)
+- Official Google docs now call the product Gemini Notebook API. It is Early Access Public Preview, with personal Google Accounts supported and Workspace unsupported during preview. OAuth 2.0 is required; API keys are not accepted. A read-only scope exists separately from the read/write scope.
+- Google requires a user-owned Cloud project, API enablement, OAuth consent setup, and Desktop OAuth client. OAuth clients cannot be created programmatically; desktop flow should use PKCE and an external system browser. A personal account must have signed in to Gemini Notebook once.
+- No account credentials, gcloud ADC, global config, project/API enablement, OAuth consent, or API call used. No live connector is implemented. Sprint 15 BLOCKED pending an authorized project/client configuration; core app remains usable without it.
+- Official sources recorded in tasks/SPRINT-15.md. Commits remain deferred to the final batch.
+### Sprint completion gate correction (2026-11-16)
+- Added the repository rule in AGENTS.md: do not start a dependent sprint while a prior acceptance item is missing, failed, unknown, or unverified; record exact blockers and evidence.
+- Re-audited Sprint 13 against its task file. Selection and argument construction were marked complete, but the task also requires actual bounded container invocation and timeout/cancel behavior. No container had been launched. Corrected Sprint 13 to IN_PROGRESS and Sprint 14 to BLOCKED; Sprint 15 is NOT STARTED.
+- Sprint 14 GUI build and locale restart evidence remain valid, but pending UI checks are not complete. Work returns to Sprint 13 before any dependent sprint continues.
+
+## Sprint gate audit and completion (2026-11-16)
+
+- Added the Sprint completion gate to `AGENTS.md`: do not start a dependent sprint until all prior acceptance criteria are evidenced; keep actionable gaps in the same sprint; unknown/unverified checks block completion; document true non-goals without masking them.
+- Sprint 13 completed after implementing `DockerExecutionRunner` with exact single-use authorization, a pinned/no-pull image, no network, read-only container root, workspace-only writable mount, memory/PID caps, per-run CID cleanup, cancellation/timeout and 64 KiB output capture. Initial live run failed with Docker exit 125 because `--mount` used invalid `,rw`; fixed and rerun successfully. Final focused tests: 7 passed; backend suite: 85 passed. Real local image smoke printed `KARDO_S13_CONTAINER_OK` and exited 0. A 2-second timeout stopped a long-running container and left the host running-container set unchanged. WSL workload remains unavailable because the host has no user distribution.
+- Sprint 14 completed for the explicitly read-only management interface. Real Tauri UI showed a synthetic task's `task_created` event; WSL unavailability produced a visible service-error message; Tab/End keyboard input changed focus/selection; at 742 px width the 760 px breakpoint wrapped navigation without horizontal overflow. The approval panel remains fail-closed with no grant button, as specified by S14's security boundary.
+- Temporary UI task/event rows were removed by exact ID after a verified SQLite online backup; integrity check returned `ok`, and no task/event remained. Temporary narrow-window config was restored; its backup and the verified database backup were deleted.
+- Sprint 13/14 rows and task files were updated. Sprint 15 remains NOT STARTED until the remaining earlier-sprint evidence audit is complete. No commit or push was made.
+
+## Sprint 15 completion (2026-11-16)
+
+- Added optional Gemini Notebook API integration using official desktop OAuth/PKCE, read-only scope, exact loopback callback, one-use state, DPAPI refresh-token storage, explicit list/disconnect actions, and no API-key/ADC/private endpoint path. Existing `app_settings` is reused; no migration/dependency added.
+- Fixture/API tests 3 passed; backend suite 88 passed. `cargo check --locked` and frontend `npm run build` passed. Real Tauri UI showed the unconfigured state with connect/list disabled. No Google OAuth, API request, or user account was used.
+- Live Google OAuth remains NOT TESTED pending a user-owned Cloud project/client ID and consent. S15 acceptance is complete for the optional connector contract and core-app-independent behavior.
+- S13 and S14 are completed (see their task evidence); S16 is now IN_PROGRESS for the plan's cross-module integration, performance, and security/dependency audit. No commit or push.
+
+## Sprint 16 integration/security/performance work (2026-11-16)
+
+- Added a temporary-database API integration test spanning authenticated task create, scoped SQLite memory save/search, exact user-issued one-use execution approval, task claim/completion, event history, and Mem0 denial without remote consent. Focused test PASS; full project `.venv` suite **89 passed, 0 failed**.
+- Reproducible local load benchmark (`apps/backend/benchmarks/sprint16_local_load.py`): 4 workers, 100 task creates plus 100 memory saves/searches; p95 163.312 ms, 2.122 s total, Python `tracemalloc` peak 310,634 bytes. Budgets 1,000 ms p95 / 60 s total / 64 MiB traced allocations all PASS. It is not process RSS or production capacity evidence.
+- Project `.venv` is Python 3.12.14; `pip check` reports no broken requirements. A system Python 3.13 test invocation failed to import project dependencies; the same complete suite passed in `.venv`.
+- Upgraded the exact Vite pin 7.3.1 â†’ 7.3.8 and lockfile esbuild 0.27.7 â†’ 0.28.2, then ran `npm ci`; the actual production build reports Vite 7.3.8 and passes. `npm audit`: 0 vulnerabilities. No Python app dependency was added in this Sprint 16 check.
+- `cargo check --locked` PASS; `cargo tree --locked -d` recorded transitive duplicate versions. `cargo-audit` was not preinstalled; version 0.23.0 is being installed under `%LOCALAPPDATA%\Kardo\tools\cargo-audit` for the advisory scan, without system-wide installation or application dependency changes.
+- `docs/security.md` now assigns release-blocking status to the unconnected taskâ†’Codex workflow, absent desktop approval grants, and missing signed/clean Windows installation acceptance. Optional live Gemini/Mem0 access and absent WSL workload distro remain explicitly untested/unavailable.
+- Sprint 16 remains IN_PROGRESS until RustSec audit, final evidence consistency, and `git diff --check` are complete. All commits remain deferred to the final batch; no push/publication.
+### Sprint 16 completion and gate (2026-11-16)
+
+- RustSec `cargo-audit 0.23.0` scanned 445 Cargo.lock crates and exited 0 with two allowed warnings: `glib 0.18.5` unsound iterator advisory and `proc-macro-error 1.0.4` unmaintained with no fixed upgrade. Target graph inspection confirms both are GTK/Linux-only and absent from the Windows x64 target; they remain disclosed for any future non-Windows target. An initial `cargo audit --locked` invocation used an unsupported option; the supported `cargo audit` command was then run successfully.
+- Sprint 16 completed for its defined local integration, security, dependency, concurrency, and performance validation: backend suite 89/89; load budget PASS; pip check clean; npm audit 0 vulnerabilities after pinned Vite 7.3.8/esbuild 0.28.2; `cargo check --locked` PASS; RustSec scan PASS with the warnings above.
+- Threat-model release blockers remain explicit: real taskâ†’Codex workflow/approval flow (Sprint 16B) and signed clean-Windows installer/acceptance (Sprint 16A/17/18). Live optional Gemini/Mem0 accounts remain NOT TESTED. No criteria were weakened.
+- Next dependency-eligible work is Sprint 16B (AI Prompt Orchestrator). Sprint 16A remains blocked pending authorized runner owner and signing identity/key custody decisions. Do not advance Sprint 17 until those release-path dependencies are complete.
+- All further commits remain deferred to the final batch. No commit, push, private repository creation, release, system-wide installation, or Windows security-policy change occurred.
+### Sprint 16B start (2026-11-16)
+
+- Sprint 16 met its acceptance criteria and is closed in `tasks/SPRINT-16.md` and `Plan.md`. Sprint 16B dependencies (04â€“10, 14, 16; ADR-0005; `docs/ai-prompt-orchestrator.md`) were located and read.
+- Sprint 16B is now IN_PROGRESS. Scope: secure, bounded workflow over existing task/authorization/router/budget/memory/Codex adapter services. No live paid inference, external credentials, or provider switch will be triggered during fixture validation.
+- Sprint 16A signing/runner prerequisites remain separate and unresolved; Sprint 17 is not started.
+### Sprint 00-14 acceptance-gate audit (2026-11-16)
+- Added an explicit dependency-chain rule to `AGENTS.md`: later sprints cannot absorb unresolved earlier acceptance work; reopen the owning sprint, close the gap, rerun affected checks, and record external prerequisites/dependent impact.
+- Read the current `Plan.md` and `tasks/SPRINT-00.md` through `tasks/SPRINT-14.md`. Task files record their defined acceptance as complete; no unchecked acceptance checklist was found in these task files. This is a document audit, not a fresh rerun of every historical test.
+- Known untested/deferred items remain visible and are not represented as product-wide completion: Sprint 01's old Wry root cause is UNKNOWN; Sprint 04/08 authenticated live Codex execution and approval handoff were not exercised; Sprint 10 live Mem0 and a real user Obsidian vault were not tested; Sprint 12 real elapsed schedule intervals were not waited; Sprint 13 WSL workload is unavailable on this host; Sprint 14 intentionally has no approval-grant UI. These are outside the stated acceptance/scope of the owning sprints or assigned to later workflow/release work. They must not be called PASS for the broader product.
+- Sprint 16B is still IN_PROGRESS and owns the current prompt/execution workflow gaps. Its recorded missing Executor lifecycle, cancellation/review outcomes, provider-reported usage, and real GUI acceptance remain blockers; do not start Sprint 17 or any dependent release sprint until Sprint 16B and its dependencies are evidenced complete.
+- No tests/builds were rerun for this documentation-only audit. No code or external account/service was changed. Commits remain deferred to the user's final batch.
+### Sprint 16B Executor continuation (2026-11-16)
+
+- Added the Codex App Server Executor turn route, explicit cancellation route, Tauri invoke commands, one-use task/plan/workspace-bound execute approval, and desktop running-state polling/cancel action. App Server permission requests remain denied. Turn completion is distinct from task-content acceptance; `task_result_validation` remains `UNKNOWN` unless independently reviewed.
+- Executor fixture validation covers success, failed turn, cancellation, timeout/incomplete, secret redaction, provider-reported input/output token counts, HTTP cancel, and persisted task/run state after backend restart. Targeted tests pass. Full project `.venv` backend suite: 101 passed, 0 failed. `npm run build`: PASS. `cargo check --locked`: PASS, including the final Tauri environment change. `git diff --check`: PASS before these documentation updates.
+- A real Tauri window opened; the UI showed local backend `Connected; schema 12` and OmniRoute health `healthy`. GUI task creation succeeded for queued task ID `2b976181-8788-486f-ba1e-d17a93354454`. Codex auth status reports `signed_out`; the isolated App Server status probe confirms the official CLI is found and the isolated home is blocked pending sign-in.
+- Fixed Tauri backend CLI discovery/isolation inputs by preserving `APPDATA` and `USERPROFILE` in its narrow child-environment allowlist. A sanitized-environment `CodexAuthRuntime.status()` probe returned `signed_out` instead of an API failure. No global credentials were read or copied.
+- Earlier failures are retained: system Python lacked `httpx`; the first API fixture attempt used the default signed-out home; the first redaction assertion exposed numeric token counts being over-redacted; and a GUI retry hit port 1420 held by this task's Vite process. Project `.venv`, fixture, and redaction corrections resolved the code issues. The test-owned Vite process was stopped after its command line was verified. Historical backend processes had older start times and were not touched.
+- Live Codex execution and GUI execution/cancel remain UNKNOWN because the isolated Codex home is signed out. Per-task model-group selection and OmniRoute chat/provider usage reconciliation remain NOT IMPLEMENTED / UNKNOWN; fixture usage is Codex App Server fixture data (42 input, 7 output), not OmniRoute. No chargeable inference was sent. Model ID, real provider cost, task-content correctness, and GUI process-tree shutdown remain UNKNOWN.
+- Sprint 16B remains IN_PROGRESS. No Sprint 17 advancement, commit, or push.
+### Sprint 16B final continuation verification (2026-11-16)
+- After adding same-task duplicate-execution suppression bound to the approved plan and canonical workspace, the focused orchestration API regression passed (1/1). The complete backend suite then passed again: 101 tests, 0 failures. One Python ResourceWarning reported a closed socket; it did not fail the suite and is retained here rather than hidden.
+- `git diff --check` passed; Git emitted only existing LF-to-CRLF normalization notices. No commit/push was made.
+- This does not change the acceptance gate: live isolated Codex auth remains signed_out; the GUI task remains queued; real Codex/OmniRoute inference, model-group routing and provider usage reconciliation, GUI cancellation/result correctness, and backend process-tree shutdown remain UNKNOWN or not implemented. Sprint 16B remains IN_PROGRESS; Sprint 17 remains gated.
+### Sprint 16B OmniRoute usage reconciliation (2026-11-16)
+- Added an explicit Consultant provider choice in the task UI: Codex App Server remains default; OmniRoute uses the saved `kardo-consultant` profile and fails visibly if credentials/catalog/model selection are unavailable. The request is non-streaming, bounded, and idempotency-keyed; it runs outside the backend event loop.
+- OmniRoute completion records only its actual route headers/body: provider decision, actual model header, request ID, reported tokens, and response cost. Missing route metadata stays UNKNOWN; zero cost is labeled free_or_unpriced because OmniRoute documents that zero may also mean unpriced. Estimates are kept alongside reported values; Kardo token accounting replaces the Consultant estimate when provider counts are reported. Aggregate run provenance remains estimated because the Planner/Executor path is Codex and its actual model is still unknown.
+- Strict JSON validation and secret redaction apply before storing Consultant findings. New fixture integration proves selected-model request and provider/model/token/cost reconciliation without external credentials or inference.
+- `apps/backend/.venv/Scripts/python.exe -m unittest discover -s tests`: **104 passed, 0 failed**. `npm run build`: **PASS**. `cargo check --locked`: **PASS**. A non-failing Python ResourceWarning about an already-closed socket appeared during suite execution. `git diff --check`: PASS before this documentation addition.
+- No live OmniRoute completion was sent. Live model/provider/cost and real GUI execution/cancellation/process-tree shutdown remain **UNKNOWN**; isolated Codex is signed_out. Sprint 16B remains IN_PROGRESS; Sprint 17 remains gated.
+### Sprint 16B live GUI checkpoint (2026-11-16)
+
+- Current checked-out desktop was launched on Windows. The main window rendered; backend status was Connected at database schema 12, and configured OmniRoute reported healthy. These are availability checks only.
+- The pre-existing GUI acceptance task remains queued as `2b976181-8788-486f-ba1e-d17a93354454`; it was not executed. Codex status was `signed_out`. Connect Codex reached the official OpenAI account/workspace consent screen; authorization was not submitted, so no authenticated session or real turn is claimed.
+- The Tasks UI still has no per-task model-group selection. A Consultant-only Codex/OmniRoute choice exists; it does not select the Executor's model group.
+- OmniRoute usage evidence is fixture-only. No live completion was sent because provider billing/quota is not established. Live provider/model/token/cost reconciliation is UNKNOWN.
+- Sprint 16B remains IN_PROGRESS: live Executor progress/result/cancel, process-tree closure, real provider usage and result correctness are not evidenced. Do not advance to Sprint 17.
+- Backend suite: 104 passed, 0 failed; it emitted non-failing Python ResourceWarnings for closed sockets. Desktop production build PASS; `cargo check --locked` PASS; `git diff --check` PASS (Git emitted line-ending normalization warnings). These results are separate from the live acceptance gaps.
+
+
+### Sprint 16B live Codex Executor result (2026-11-16)
+
+- The live KARDO GUI later reported Codex `connected ? chatgpt`. Task `258d02aa-e3e9-444c-8f98-a8626bf7f737` was planned, explicitly approved, and run against only `E:\Kardo\.codex\sprint16b-executor-probe\executor_write_probe.txt`, outside `%TEMP%`.
+- Live execution **FAIL**: Codex reported the command tool rejected the write as blocked by policy, no file was created, and verification did not run. Independent filesystem inspection confirmed the file was absent. Nevertheless, the database recorded task/orchestration/prompt run as completed/succeeded. This is a verified false-success classification defect, not a passing executor result.
+- `codex_runtime.is_executor_refusal` now detects the live policy-denial/no-file/no-verification wording. Added the exact output form to its test. Focused run: `python -m unittest tests.test_codex_adapter.CodexAdapterTests.test_executor_refusal_is_not_success tests.test_sprint16_integration -v` from `apps/backend` ? **2 passed**. `git diff --check` was run; only line-ending normalization notices were emitted. No full suite, frontend build or Cargo check was repeated because this patch changes only the backend classifier.
+- The old live database record was not edited. No second live run tested the corrected classifier. A prior App Server permission-request block and `%TEMP%` workspace policy block were not repeated unchanged.
+- The live Codex App Server usage event is not OmniRoute telemetry; actual model/cost and live OmniRoute reconciliation remain UNKNOWN. Per-task model-group selector is absent (FAIL). Live cancellation, descendant process snapshot, natural GUI/backend shutdown, and corrected-result verification remain UNKNOWN. Fixture cancellation/usage and prior automated checks remain distinct evidence.
+- Sprint 16B remains **IN_PROGRESS** and Sprint 17 remains gated. Do not weaken or bypass execution/security policy. Next investigation must identify a supported permission path for the approved isolated workspace; otherwise retain the block and report it honestly. No commit or push; commits remain deferred to the final batch.
+
+
+- Follow-up verification: the Codex App Server fixture now emits the exact live command-policy denial when explicitly requested. Runtime-level test asserts `CodexPlannerRuntime.execute` returns `failed` / `executor_refused`, preventing this output from being mapped to task success. Focused run: lifecycle (including policy denial) + refusal helper + Sprint 16 integration ? **3 passed**. The first command named a nonexistent unittest class and failed during test discovery; the correct class was used on the subsequent successful run. No product integration test failed.
+
+
+Sprint 16B live GUI Executor/cancellation verification 2026-11-16: real Codex App Server Executor task ff03809d-9f39-41fb-bb6f-ebac12da9793 completed after scoped command approvals; independent file verification PASS (27 ASCII bytes, exact equality, SHA-256 E9B8CC71E1CC21DC4FDA371D8D93700BADFB6C2E15A16A3687CB736D752C2609). Live cancellation task 33004f2d-cd5c-4288-b91e-8f450c2fdac4 was cancelled before its 120s sleeper expired; task/run cancelled, turn interrupted, sleeper PID 19144 and related Codex PIDs absent afterward. Closing the GUI naturally removed its owned backend tree; reopening restored `/health/live` and displayed completed/cancelled tasks. Focused regression suite: 3 passed. Remaining blockers: task-level model-group binding is absent (FAIL); live OmniRoute provider usage/cost telemetry is UNKNOWN because no charge-safe route/spending ceiling was verified. Sprint 16B IN_PROGRESS; Sprint 17 not started.
+
+
+### Sprint 16B task-bound model group and latest verification (2026-11-16)
+
+- Fixed model-group persistence across task creation and later analysis: the selected group is now included in the task request/idempotency digest, preserved through the Tauri command and backend record, and used by analysis if no override is provided. An explicit conflicting group is rejected (`task_model_group_mismatch`); legacy tasks without a saved group retain the Codex default. This keeps a reopened or delayed task from silently switching routes.
+- Added a regression path covering a task created with `kardo-planner`, analysis from the saved group, duplicate suppression without another provider call, and rejection of a conflicting Codex override. OmniRoute fixture asserts actual provider/model/request ID, reported tokens/cost, and that reported usage replaces planner estimates.
+- Actual GUI evidence remains split: earlier Codex App Server executor success, independent output hash, cancellation/process termination, natural close and restart are retained above. During this continuation the UI task `820ca22c-b3ab-48c9-92cf-7da011e5e63d` reached a validated read-only plan awaiting approval; the persisted run confirms `provider_id=codex-app-server`, so this is not OmniRoute inference evidence. The earlier `kardo-local` UI attempt could not resolve an Ollama-compatible model; no inference request was sent. The current model-group persistence change has not yet been re-run through the live GUI.
+- Provider fixture reconciliation: PASS. Live OmniRoute provider/model/token/cost reconciliation: UNKNOWN; no chargeable request was issued without a verified zero-cost route or approved spending ceiling. Cost must remain UNKNOWN for missing or unpriced provider telemetry.
+- Verification after the task-group change: project `.venv` backend suite **106 passed, 0 failed** (one non-failing closed-socket `ResourceWarning`); desktop `npm run build` **PASS**; Tauri `cargo check --locked` **PASS**. The first two backend invocations used an incorrect virtual-environment path and did not start; the suite passed from `apps/backend/.venv` on the corrected invocation.
+- Sprint 16B remains **IN_PROGRESS**. Actual GUI verification of the persisted selected group and a live OmniRoute route remain UNKNOWN, and live provider usage is UNKNOWN. Historical GUI executor/cancellation evidence remains valid, but does not establish these new provider criteria. Sprint 17 has not started. No commit or push; all commits remain deferred to final batch.
+
+
+### Sprint 16B real GUI saved-group check (2026-11-16)
+
+- Rebuilt desktop app was launched after the task-group change. In the actual UI, selected `OmniRoute / kardo-planner` and created task `3cba95c9-c6c2-44d9-a374-0e25e67ad074`. The local SQLite `tasks.request_json` contains `"model_group":"kardo-planner"`; task status is `queued`; `ai_prompt_runs` count is 0. This verifies GUI ? Tauri ? backend task persistence without starting model inference.
+- The UI task form rendered the selected profile correctly. The developer app window closed naturally and the owned `npm run tauri -- dev` session exited 0 after Ctrl+C; the Kardo process and Vite listener were absent at final process check.
+- This does not verify OmniRoute model selection/completion, provider-reported usage/cost, or a single same-task GUI flow through analysis + Executor. Those remain UNKNOWN. No provider inference was sent.
+
+### Sprint 16B OmniRoute route failure auditability (2026-11-16)
+
+- Read-only check of the configured local OmniRoute catalog returned 708 models and no Ollama model; `kardo-local` therefore resolves to `no_discovered_model_matches_profile`. The three cloud profiles select OmniRoute `auto` combos. Catalog has no price metadata. No inference request was sent; live provider usage/cost remains UNKNOWN.
+- Changed `PromptOrchestrator.prepare` to support a no-budget preparation path used only when OmniRoute credential/catalog/profile/model resolution fails. `analyze` now persists a terminal `blocked` run with the route profile and reason code, without reserving estimated tokens or calling inference; duplicate retries return the same run. Ordinary successful routing retains the existing reservation and completion path.
+- Regression `test_unavailable_omniroute_profile_is_blocked_without_budget_or_inference` verifies the blocked reason/provider, duplicate suppression, zero token reservations, and no completion call. Targeted `test_ai_orchestrator.py`: **13 passed, 0 failed**. `git diff --check`: **PASS** (Git emitted only existing LF-to-CRLF working-copy notices).
+- Sprint 16B acceptance update: task group selection and persistence through the real GUI: **PASS** (task `3cba95c9-c6c2-44d9-a374-0e25e67ad074`). Route-unavailable audit path: **PASS by fixture**. Live OmniRoute model/provider/token/cost reconciliation and one complete same-task GUI analysis+executor flow: **UNKNOWN**. Do not start Sprint 17; Sprint 16B remains **IN_PROGRESS**. No commit or push; final batch policy retained.
+
+### Sprint 16B backend supervisor-loss and GUI shutdown check (2026-11-16)
+
+- Process audit found three old Kardo backend process groups (roots 10952, 20032, 9816) still alive since 2026-11-15 after their parent PIDs disappeared. Each root had one Codex-runtime Python child (8812, 13180, 14076) with loopback listeners. This contradicts the earlier assumption that all old dev sessions had fully cleaned their process trees. These older groups were not terminated: their child processes had accumulated CPU time and might represent active runtime state; no active Kardo GUI owned them. Their cleanup status is recorded UNKNOWN/FAIL for those historical sessions.
+- Root cause in the stdin supervisor path: backend only exited on a literal `shutdown` line; if its parent died and closed the pipe, `readline()` returned EOF and the backend continued serving. Changed `apps/backend/kardo_backend/__main__.py` so literal shutdown and actual EOF both request orderly uvicorn exit; a blank line remains ignored.
+- Added `test_backend_stops_when_supervisor_closes_stdin`. Focused process lifecycle tests after the final code change: **2 passed, 0 failed** (literal shutdown and EOF shutdown).
+- Real desktop verification after this change: launched the actual `kardo-desktop.exe` dev application; UI reported backend connected, OmniRoute healthy, Codex connected. Closed Kardo using its window close control. Tauri dev session exited naturally with code 0. New GUI backend PID 15780 and its child 27412 were absent afterward; Vite 1420 listener was absent. This current GUI lifecycle is **PASS** for natural backend tree closure. No inference request or task execution was sent in this GUI run.
+- Older orphan groups 10952/8812, 20032/13180, 9816/14076 remain present and were not force-terminated because the Codex-runtime children had accumulated substantial CPU time and ownership of their runtime work could not be established. No current GUI/dev backend owns them.
+- Live OmniRoute provider/model/token/cost reconciliation remains **UNKNOWN**; no zero-cost route or spending ceiling was established. Sprint 16B remains **IN_PROGRESS**; Sprint 17 remains gated. No commit/push.
+
+### Sprint 16B EOF shutdown regression and fresh GUI lifecycle (2026-11-16)
+
+- `kardo_backend` now treats actual stdin EOF as supervisor loss and requests orderly uvicorn shutdown. Literal `shutdown` remains supported; blank input alone is ignored. Added subprocess regression `test_backend_stops_when_supervisor_closes_stdin`.
+- Targeted process lifecycle tests after the final source change: **2 passed, 0 failed** (`test_backend_starts_on_loopback_and_stops`, `test_backend_stops_when_supervisor_closes_stdin`).
+- Real Windows desktop acceptance check: launched the actual Kardo Tauri dev GUI, confirmed the window and backend connection, and closed via the window close control. Tauri dev session exited **0**. Backend root PID 15780 and its Codex-runtime child PID 27412 disappeared; Vite 1420 listener disappeared. No inference request was sent. Fresh GUI backend shutdown **PASS**.
+- Pre-existing process audit: roots 10952, 20032, 9816 and descendants 8812, 13180, 14076 remain from prior sessions. Their Tauri parent PIDs are absent, backend roots have no listening sockets, and the Codex-runtime descendants have loopback listeners and more than 100 seconds CPU. They are not owned by this fresh GUI. They were not terminated because their runtime state may still be active. Historical session process cleanup is therefore **FAIL/UNKNOWN**, not a clean-shutdown PASS.
+- Sprint 16B still has live OmniRoute provider/model/token/cost reconciliation UNKNOWN because no verified free route or spending ceiling exists. Sprint 16B remains IN_PROGRESS; Sprint 17 remains gated. No commits/push.
+
+### Sprint 16B real Codex Executor output evidence (2026-11-16)
+
+- In the actual Kardo desktop GUI, created and ran task `9726ea88-24aa-4792-95a9-c6635661aee2` using the Codex App Server Executor. The task created only `.codex/sprint16b-result-evidence-20261116/result.txt`; independent local verification found exact requested bytes, 32 bytes, SHA-256 `6E1137487378817732D7E3DCAA0BCD288055375A25F2220A7528BDD9450A4E70`, and no other artifact in that isolated workspace.
+- Read-only app database verification: task status `completed`; one `ai_prompt_runs` row, state `succeeded`, provider `codex-app-server`. Persisted redacted output evidence matched across task result and run outcome: SHA-256 `247ebfa53b2bb8181be31240ca42558dddf6f3048ecadd2b918af03bf4fab1e6`, 303 UTF-8 bytes. Result correctness remains `UNKNOWN` (hash proves output integrity, not semantic correctness). Usage fields were 18,507 input / 299 output tokens with provenance `estimated`; not provider-reported actuals.
+- The GUI was closed using its window close action. Tauri dev session exited naturally with code 0; the GUI PID 6436, backend PID 26040, and Vite/esbuild processes were absent afterward. This run confirms real Codex task execution, persistence, output integrity evidence, and this run's clean shutdown. It does not verify cancellation, timeout, GUI progress rendering throughout execution, provider usage reconciliation, or semantic result validation.
+- OmniRoute live inference remains unrun because the available cloud routes have no price metadata or enforceable spend cap; no verified zero-cost route was found. Historical orphan process groups from previous sessions remain unresolved.
+- Sprint 16B remains `IN_PROGRESS`; Sprint 17 remains gated. No commit or push.
+
+### Sprint 16B live GUI saved group and no-charge routing check (2026-11-16)
+
+- In the actual Windows Kardo GUI, selected `OmniRoute / kardo-local`, created task `c4e8f2ba-e06a-46c9-a9eb-49dfe52e51af`, and used â€œAnalyze with selected group.â€ The UI showed â€œPlan analysis: blocked.â€ Read-only SQLite confirmed the saved task request has `model_group=kardo-local`; exactly one run is `blocked` with `provider_id=omniroute`, reason `no_discovered_model_matches_profile`, `model_id=NULL`, input/output tokens NULL, and no usage provenance. No inference completion was issued. This is live GUI PASS for group selection/persistence and safe no-model blocking, not a successful provider run.
+- Existing real GUI cancellation evidence remains PASS: task `33004f2d-cd5c-4288-b91e-8f450c2fdac4` transitioned to cancelled; its Executor turn was interrupted and process snapshot evidence in the sprint logs showed task Codex/PowerShell/sleeper PIDs absent after cancellation. Cancellation was not marked successful.
+- Closed this GUI normally. Tauri dev terminal session exited with code 0. Current GUI/backend/Vite processes were absent afterward; the previously documented unrelated historical orphan groups remain present and untouched.
+- No code changed during this GUI run, so no build or test was repeated. Sprint 16B stays `IN_PROGRESS`: live OmniRoute successful provider usage/cost reconciliation, charge-safe authorization/route, and actual semantic result validation remain unresolved/UNKNOWN. Sprint 17 remains gated. No commit/push.
+
+### Sprint 16B live Ollama Planner + Codex Executor and usage reconciliation (2026-11-16)
+
+- Live GUI Planner attempts `d2c6064d-7602-4fba-a0d4-d40727dfab90` and `a3173b3c-0e1f-4111-82c0-218a84eeb7c6` failed safely: invalid JSON, then schema-invalid JSON. Both remained unapproved/unexecuted. Their failure records and reported-usage behavior were retained.
+- Added exact Planner schema/example instructions and OmniRoute JSON-object response mode. Focused tests: `test_omniroute.py` **11/11 PASS**; Planner prompt/reported usage/failure-path tests **3/3 PASS**.
+- Fresh real GUI task `95c6b3cf-3da1-4c6b-9bd3-ff344bf8b4a3` used saved `kardo-local`; OmniRoute request ID `6f5e8edc-b50d-41f7-ad08-04c840d778ca` reported provider `ollama`, model `qwen2.5:1.5b`, 272 input / 165 output tokens, reported cost `0.0000000000`, status `free_or_unpriced`. Its Planner usage ledger row matches those counters.
+- The approved plan used the actual Codex App Server Executor. GUI showed `running` then `completed`; turn `01a1e5f4-e07b-77a1-b56c-9d2bd43cefa0` succeeded. Independent workspace check: only `result.txt`, 20 bytes including newline, exact bytes `KARDO_LOCAL_JSON_OK\n`, SHA-256 `65C3FA028AD205843CAA363ED7E321ED844AEB513BABECF35375F398E923D4C8`. Persisted run result still marks generic `task_result_validation=UNKNOWN` despite this independent file assertion.
+- Found and fixed aggregate usage double-counting of the Executor prompt reservation plus reported input tokens. Final run totals now sum durable per-operation rows, and use `reported` only when every operation row is reported. Existing historical run remains unchanged; its prior aggregate was 19,684/219 estimated, while its component records sum to 19,394/219 reported. Regression test `test_authenticated_api_prepares_and_lists_run_without_leaking_context_in_run_record`: **1/1 PASS**.
+- GUI closed normally; Tauri dev session exited 0. No current Kardo GUI/backend process or Vite 1420 listener remained. Previously documented orphan process groups (10952, 20032, 9816 and descendants) remain untouched. This run did not capture the current Executor PID tree.
+- `git diff --check` on changed implementation files: PASS. Earlier full backend suite 106/106, desktop production build and `cargo check --locked` remain prior evidence; latest backend-only changes received targeted tests. No commit or push.
+- Current Sprint 16B remains `IN_PROGRESS`: generic result-validation field and current Executor PID-tree proof are UNKNOWN; provider price is free/unpriced and not tariff-verified. Prior GUI cancellation evidence still applies. Sprint 17 NOT STARTED.
+## Sprint 16B closure (2026-11-16)
+
+- Status: **COMPLETED**. Sprint 17 remains **NOT STARTED**.
+- Real GUI task `95c6b3cf-3da1-4c6b-9bd3-ff344bf8b4a3` used saved `kardo-local`; live OmniRoute reported Ollama/qwen2.5:1.5b input/output 272/165 and the operation ledger matched. Cost remains `free_or_unpriced` and is not presented as a known monetary cost.
+- The approved Codex App Server Executor showed running/completed and created only the expected workspace `result.txt`; current verification confirmed exact bytes `KARDO_LOCAL_JSON_OK` plus newline, 20 bytes, SHA-256 `65C3FA028AD205843CAA363ED7E321ED844AEB513BABECF35375F398E923D4C8`.
+- Real GUI cancellation task `33004f2d-cd5c-4288-b91e-8f450c2fdac4` was cancelled/interrupted; its recorded task process PIDs were absent after cancellation. GUI close returned naturally with Tauri exit 0 and the current backend/Vite listener absent.
+- Final usage aggregation no longer adds estimates and reported counts twice; final aggregate is derived from durable operation rows. Targeted regression: 1/1 passed. Other focused checks: OmniRoute 11/11; Planner schema/usage/failure path 3/3. Earlier full backend suite 106/106, desktop production build, and `cargo check --locked` passed before the final narrow Python-only change; no full rerun was needed.
+- Result evidence/duplicate protection: PASS for this requested artifact (independent byte assertion/hash plus persisted output hash; duplicate suppression regression). The generic semantic validator remains `UNKNOWN` for arbitrary task content; no blanket semantic correctness is claimed. Latest successful Executor child PID snapshot was not captured; cancellation process absence and current backend natural shutdown are separately proven.
+- Three historical orphan process groups (roots 10952/20032/9816 and helper children 8812/13180/14076) remain untouched because their active ownership/state could not be excluded. This is a residual cleanup risk, not attributed to the verified cancellation run.
+- `git diff --check`: PASS. No commit/push; commits remain deferred to the final batch. See `tasks/SPRINT-16B-AI-PROMPT-ORCHESTRATOR.md` for the acceptance matrix.
+### Additional post-fix GUI retest attempt (2026-11-16)
+
+- Tauri dev build completed and the real GUI opened; backend and local Ollama were healthy. The Planner combo popup was on a separate Edge WebView surface, and the computer-use target rejected the selection after the prescribed focus refresh/retry. No task was created and no provider request was sent.
+- Stopped the dev session; read-only process check found no current Kardo desktop process or Vite port 1420 listener. This extra GUI recheck is **NOT COMPLETED**. The final aggregation logic instead has a focused 1/1 regression; the earlier successful live GUI/OmniRoute per-operation reconciliation remains the runtime evidence. See the task file for full acceptance and limits.
+## Sprint 16B authoritative status correction (2026-11-16)
+
+- **Sprint 16B remains IN_PROGRESS; Sprint 17 NOT STARTED.** The immediately preceding checkpoint used a premature COMPLETED label; this correction supersedes it because the user's rule requires every mandatory criterion to be PASS.
+- Remaining blockers: the generic `task_result_validation` field is still UNKNOWN for arbitrary output semantics; the latest successful Executor child PID tree was not captured. The exact result artifact was independently verified, but that does not establish a general validator. Cancellation-specific PIDs were absent, but they do not substitute for the missing latest-success snapshot.
+- The extra post-aggregation GUI rerun did not complete: route selection failed safely at the separate WebView popover, no task or provider call was created, and process checks found no current Kardo GUI/Vite listener after stopping the dev app. The aggregate calculation has a 1/1 focused regression only.
+- Existing historical orphan groups (roots 10952/20032/9816 and children 8812/13180/14076) remain untouched. No commit/push. Resolve the two mandatory evidence gaps and update this file, Plan, and task matrix before Sprint 17.
+## Sprint 16B expected-artifact validation and process snapshots â€” 2026-11-16
+
+- Added an optional UI/Tauri/backend expected-artifact contract (relative file + SHA-256), passed into the approved Executor prompt and verified after completion. Mismatch, missing file, path traversal, symlink, and non-file outcomes do not become task success. Without an assertion, result semantics remain UNKNOWN.
+- Executor records Toolhelp descendant snapshots during the running turn, on poll timeouts, before root shutdown, and after cleanup. PID, parent PID, image, creation time, timestamps, root status and cleanup decisions are recorded.
+- Results: backend full suite **114/114 PASS**; result validator **2/2 PASS**; fixture App Server API expected-artifact + process snapshots **1/1 PASS**; Windows process lifecycle **1/1 PASS**; desktop build **PASS**; Tauri `cargo check --locked` **PASS**.
+- Real GUI opened and displayed the new fields, but no fresh task was submitted. The Planner dropdown was an external Edge WebView surface; targeting was rejected and Escape had `no monitor found for window`. No task/provider side effect occurred. Dev app/Vite were stopped and no process/listener remained.
+- Existing earlier GUI/provider/Executor/cancel evidence remains valid as recorded in the task file. New live GUI assertion and authenticated Executor process snapshot remain **UNKNOWN**. Cost remains `free_or_unpriced`/unknown. Sprint 16B remains **IN_PROGRESS**; Sprint 17 remains **NOT STARTED**. No commit/push.
+## Sprint 16B final completion ï¿½ 2026-11-17
+
+- Schema 13 loaded in the actual desktop UI. After a first full-suite attempt exposed eight stale test expectations (`12` instead of `13`), corrected the fixture expectation and reran: backend full suite **116/116 PASS**. Focused cancellation/outcome API test: **1/1 PASS**.
+- Real GUI successful integrated task `fcf4bdad-023f-48f2-9548-47bfe2f5616e`: `kardo-local` ï¿½ OmniRoute Ollama `qwen2.5:1.5b` ï¿½ approved plan ï¿½ real Codex App Server Executor ï¿½ running/completed UI ï¿½ expected artifact validation. Planner reported 272/165 tokens, matching the operation ledger. Workspace artifact: 24 bytes; expected and actual SHA-256 both `85de17f2360170ddfadca526a47908fcccd3bac1c411f3df48de4a7abbec5cea`. Executor root PID 17936 code 0, not forced; descendant cleanup closed with no remaining/denied/errors.
+- Real GUI cancellation task `e6f8fd97-f3b5-4e39-b13f-5173d8f254e6`: UI, task, orchestration, run and nested Executor state `cancelled`; result null, validation `not_succeeded`; Codex turn `01a1e632-d91d-7a12-a6f6-b8cd0286902b`; root PID 26108 exited 0 without forced termination. Captured child PID identities (including codex.exe 3436) and transient descendants were absent on follow-up. GUI closed normally and Tauri dev session exited 0.
+- Live cancellation inspection found stale top-level run outcome `executor_state=running`; corrected persistence to store the final state and added a test assertion. Focused API fixture passed, followed by final full suite 116/116.
+- Live usage/provider reconciliation **PASS**. Exact tariff is not known: cost remains `UNKNOWN`/`free_or_unpriced`, not asserted as zero. Declared artifact validation proves the explicit hash contract; semantic correctness for tasks with no declared expected artifact remains unknown by design.
+- `npm run build` and `cargo check --locked` passed earlier in this continuation; the actual Tauri dev session recompiled after migration and closed with exit code 0. `git diff --check` is included in final review below.
+- **Sprint 16B COMPLETED; Sprint 17 NOT STARTED.** No commit/push; commits deferred to final batch. Older orphan process groups remain untouched and documented separately.
+
+## Sprint 16B post-audit live evidence ï¿½ 2026-11-17
+
+A read-only SQLite audit corrected the prior report: the older successful/cancelled runs had stale top-level `outcome.executor_state=running`, so they did not prove final state persistence. After fixing that field and adding a fixture assertion, the current-code full suite passed **116/116** and a fresh real GUI success task `c40c13fe-8ef5-4366-be83-7fd2d41ab5f8` recorded run top-level `succeeded`. Its exact expected artifact was independently verified (32 bytes, SHA-256 `9b6ecfaacb231710b6445b2453939d1a5e8d8fe96a48ade0aac3b9d78bfb70cf`). Live Planner usage was 256/115; durable rows reconcile Planner 256/115 + Executor 17,273/59 to run totals 17,529/174, all reported. Executor root 21056 exit 0, not forced; all 12 observed process identities were absent afterward.
+
+Fresh current-code GUI cancellation task `2e190dd5-8e65-48e8-be56-275be57279b8` is cancelled consistently in task, orchestration, run, top-level outcome and nested Executor record. Result is null, validation `not_succeeded`, reason `executor_turn_interrupted`. Executor root 26468 exit 0, forced=false; Toolhelp captured a running tree and descendant identity, cleanup was closed with no remaining/denied/errors, and all 11 observed process IDs were absent after cancellation. The GUI then closed naturally and the Tauri session returned exit 0.
+
+One separate Planner attempt `938c0ac4-0bbb-4d15-97b1-c6cd4fe8522f` generated an unrelated workspace-check plan; it was left unapproved and never executed. A clearer second plan specified wait 60s ï¿½ marker creation ï¿½ cancel; that plan was reviewed, approved, then the GUI cancellation above was performed. No workspace marker was created before cancellation.
+
+Final Sprint 16B: **COMPLETED**. Sprint 17: **NOT STARTED**. Exact tariff remains UNKNOWN/`free_or_unpriced`. Historical orphan process groups remain untouched and separate from the clean current runs. No commit or push; commits remain batched for final delivery.
+
+## GPT-6 tariff estimate follow-up - 2026-11-17
+
+- OpenAI official standard text-token tariff checked and added as version `openai-standard-2026-11-17-v1`: per 1M input/output tokens, GPT-6 Luna `$0.10/$0.50`, GPT-6.1 Terra `$1/$5`, GPT-6.1 Sol `$2/$10`, GPT-6 Astra `$10/$50`.
+- OmniRoute-reported charges remain actual `cost_usd`; tariff math is separate `estimated_cost_usd` with schedule version. Estimate requires actual OpenAI provider, exact supported model, complete reported input/output counts, and standard short context. Unknown providers/models, missing counts and >272K input remain UNKNOWN. Cached usage, tools, regional uplifts and non-standard tiers are excluded.
+- Planner and Consultant usage evidence now exposes the estimate in the existing desktop evidence display. Local Ollama provider charge excludes electricity/hardware.
+- Targeted verification: backend OmniRoute tests **13/13 PASS**. No live provider call was made. Desktop production build pending at this checkpoint. Sprint 16B remains COMPLETED; Sprint 17 NOT STARTED. No commit/push; commits stay batched for final delivery.
+Pricing follow-up verification correction: after adding per-model tariff assertions, the first focused run failed 4 subcases because the test used 1M input tokens, which correctly exceeds the estimator's 272K short-context limit. The test fixture was adjusted to 100K input/output; final OmniRoute run **14/14 PASS**. Desktop `npm run build` **PASS** (TypeScript + Vite). `git diff --check` on the changed implementation/docs **PASS**; only Git line-ending normalization notices were emitted. No provider call, build of the backend executable, or commit/push was performed.
+## User-directed Luna benchmark continuation - 2026-11-17
+
+- For identified non-GPT-6 models, usage now receives a comparison estimate using the GPT-6 Luna uncached-token rates: USD 0.10 per 1M input and USD 0.50 per 1M output. This is explicitly tagged `gpt_6_luna_reference_uncached_input` and version `openai-gpt-6-luna-benchmark-2026-11-17-v1`; it is not a provider charge. Exact OpenAI GPT-6 rates remain separately applied when provider/model IDs match.
+- Reported provider charges are not overwritten. Unknown model IDs, missing counts, and >272K input remain without an estimate. Usage evidence in Planner/Consultant displays includes estimate basis and version.
+- Backend OmniRoute focused suite: **15/15 PASS**. Earlier desktop build remains PASS from this pricing feature continuation; no live provider inference. `git diff --check` pending final check.
+- Plan gate audit: Sprint 16B remains COMPLETED. Sprint 16A is BLOCKED because the current-user certificate store has no Authenticode code-signing identity and no approved runner/signing custody decision is recorded. Sprint 17 is BLOCKED on Sprint 16A signed artifact-lane acceptance. GitHub CLI authentication is present, but no repository remote is configured; no repository, workflow, signing identity, or installer was created. No commit/push.
+Final benchmark check correction: one test command was first run from repository root and failed to import `tests` because the suite requires `apps/backend` as working directory. Rerun from that directory passed **15/15**. `git diff --check` passed for the touched tracked files; Git emitted only line-ending normalization warnings. No frontend source changed in this continuation; the previously recorded desktop build remains the latest successful build.
+## Public source and free signing decision - 2026-11-17
+
+- User authorized a public KARDO source publication only after excluding API keys, tokens, credentials, and important/private data. Existing GitHub `serhankoral/kardo` is private and empty; local tree has extensive uncommitted changes and no remote. Visibility was not changed; no commit or push. User's batch-commit instruction remains in force.
+- Chosen no-fee signing direction: submit an MSIX to Microsoft Store; the Store signs accepted MSIX. Tauri's normal bundler emits EXE/MSI, so conversion/packaging and Windows runtime compatibility are still unverified. Store MSIX signing does not sign a standalone Setup.exe.
+- Microsoft's new individual developer onboarding is fee-free but requires identity verification. No enrollment/submission/certification performed.
+- Current environment checks found no current-user MSIX Packaging Tool, MakeAppx, or SignTool command. `tauri.conf.json` has bundling disabled, and the release Rust path explicitly reports that the backend sidecar is not yet packaged.
+- Sprint 16A: IN_PROGRESS under the approved Windows build/MSIX lane. Sprint 17: BLOCKED pending real Sprint 16A acceptance. No build or install test in this decision update.
+## Signing deferred; unsigned installer first - 2026-11-17
+
+- User directed that code signing/certification be deferred. First produce and test an unsigned Windows installer; revisit signing only if actual Windows security behavior prevents the intended install/use.
+- Do not disable or bypass SmartScreen, Smart App Control, Defender, or organizational policy. Record warning vs. hard block on the real Windows test host.
+- Microsoft Store/MSIX signing is only a future option, not the active delivery path. No certificate acquisition, Store enrollment, signing, or package submission performed.
+- Sprint 16A remains IN_PROGRESS for reproducible Windows build work without signing; Sprint 17 remains BLOCKED pending 16A acceptance. No installer was built in this decision update.
+## Local unsigned packaging progress - 2026-11-17 (partial)
+
+- Pinned PyInstaller 6.22.3 and its build dependencies in `requirements-build.lock`; added backend one-file build and smoke scripts. PyInstaller output: 16,798,302 bytes, SHA-256 `1e05741bd2fbd67042302ad271369155b70b43d15bc01e24976f7c588db5316f`, unsigned.
+- Frozen backend smoke: startup, loopback health, temporary DB/migration initialization, stdin shutdown, and natural exit code 0 all PASS.
+- `cargo check --locked` PASS. `npm run tauri -- build --bundles nsis` PASS; frontend Vite build passed; release desktop app and NSIS setup generated. Installer: 19,224,611 bytes, SHA-256 `FA56C1541A106EFC868889C81D62C1A62064D9BA6FAD232F3CC850400D556A57`, Authenticode status NotSigned.
+- Silent install from local disk exited 0. Installed backend binary matched the packaged sidecar SHA-256. A real Tauri main window appeared and backend process descendants were observed. The test's intended APPDATA redirection did not isolate Tauri's Windows known-folder resolution; the GUI created `%APPDATA%\app.kardo.desktop\kardo.sqlite3` (2,285,568 bytes) and related app state. This data was preserved; do not remove it. The app was closed using CloseMainWindow and the observed process tree disappeared, but root/backend exit codes were not captured: UNKNOWN.
+- The owned test uninstaller exited 0; after its cleanup delay the test install directory was gone and app data remained. This supports default data preservation. SmartScreen/Smart App Control behavior is UNKNOWN: this locally built artifact had no Mark-of-the-Web and install was silent.
+- One initial invocation failed because it referenced the wrong relative Python path; corrected invocation passed. One GUI test assertion failed because app data was not isolated as expected; no same-condition rerun was made.
+- `Plan.md`, 16A/17 task docs, and `docs/installation/windows-unsigned-build.md` updated. No certificate, security setting, Git commit, or push was used.
+- **Sprint 16A remains IN_PROGRESS:** hosted reproducible runner/CI, clean profile, exact GUI/backend exit evidence, and downloaded-file warning behavior remain open. **Sprint 17 remains BLOCKED.**
+
+- Added `.github/workflows/windows-unsigned-build.yml` using `windows-2025`, pinned action commit SHAs, read-only `contents` permission, no signing secrets, backend/frontend/Rust checks, unsigned artifact verification, and 14-day artifact retention. Workflow syntax was reviewed manually but has not run; CI remains UNKNOWN until final source commit/push. User-directed final batching is unchanged.
+## GUI shutdown measurement correction - 2026-11-17
+
+- A follow-up run of the same locally installed unsigned build captured process handles while the processes were alive. The real Tauri window title was Kardo; loopback listener was present; window close was accepted; app exited naturally with code 0; both PyInstaller backend parent/worker processes exited naturally with code 0; no descendant remained; forced=false. This closes the earlier exit-code UNKNOWN for this local run.
+- This run reused the fresh Kardo app-data folder created by the previous failed-isolation run; it does not satisfy a truly isolated clean-profile criterion. No Codex task/model inference was performed. Backend database and app data were preserved.
+- The second owned test installation was uninstalled with exit 0; install directory was removed; user app data remained. The failed first PowerShell collector was corrected by capturing handles before process exit; no further repeat is planned.
+- A temporary test-only cache directory remains because the environment rejected the requested recursive cleanup. It was left intact; no user's existing app data was deleted.
+- SmartScreen/Smart App Control browser-download behavior and remote Windows CI remain UNKNOWN. Sprint 16A remains IN_PROGRESS; Sprint 17 remains BLOCKED.
+
+- Staged the verified local unsigned artifact at `dist/Kardo-Setup-x64.exe` (19,224,611 bytes). SHA-256 matches the Tauri NSIS output: `FA56C1541A106EFC868889C81D62C1A62064D9BA6FAD232F3CC850400D556A57`; Authenticode status is NotSigned. The CI job now stages and uploads this stable name. The artifact is local only and was not published.
+
+## Sprint 16A unsigned Windows package evidence - 2026-11-17
+
+- Current decision: signing/certification deferred. Unsigned NSIS path only; no security controls changed. Sprint 16A IN_PROGRESS; Sprint 17 BLOCKED.
+- Local installer: `dist/Kardo-Setup-x64.exe`, 19,224,611 bytes, SHA-256 `FA56C1541A106EFC868889C81D62C1A62064D9BA6FAD232F3CC850400D556A57`, Authenticode `NotSigned`. Frozen backend SHA-256 `1e05741bd2fbd67042302ad271369155b70b43d15bc01e24976f7c588db5316f`.
+- CI workflow now generates and uploads `dist/Kardo-Setup-x64.manifest.json` alongside the installer. Manifest generation passed on Windows and records source input SHA-256, recipe hashes, Git HEAD/dirty state, tool versions, lockfile hashes, and artifact hashes/signature status. Source digest: `1b216ce41d82a8b4e56e50d83b3c944d37d4889e1bd071b7530da66ca1cb576c`.
+- Runtime evidence: silent install returned 0; real Tauri window and loopback backend appeared; app and both observed PyInstaller processes exited naturally with code 0 after `CloseMainWindow`; no observed descendants remained; forced termination was false. Owned uninstall returned 0 and removed the install directory while retaining newly created `%APPDATA%\app.kardo.desktop` user data. Do not delete that data. This is a fresh app-specific data path, not a separate Windows user profile.
+- UNKNOWN: hosted workflow/reproducibility because commits remain batched until final delivery; SmartScreen/Smart App Control for a browser-downloaded, Mark-of-the-Web file; behavior under a separate Windows user profile. No CI rerun, runtime rerun, signing, commit, or push was done in this update.
+
+Manifest digest correction: the final application-source tree digest is `37e1452c72ca9bf16692b5b4e45c8e45bebcc4587853e09bdf5f87dcf293929c`. The earlier digest `1b216ce41d82a8b4e56e50d83b3c944d37d4889e1bd071b7530da66ca1cb576c` included build-recipe/documentation files and is superseded; recipe hashes are now listed separately in the manifest.
+
+
+## Hook and Sprint 16A targeted audit - 2026-11-17
+
+- Codex log records identify `codex_core::hook_runtime` / `after_agent` / `hook_name=legacy_notify`, with Windows error 206 (filename or extension too long). User-level `notify` is configured as the Codex computer-use executable plus `turn-ended`; Codex supplies a JSON notification argument. Current AppX version matches the configured install path. This is not a KARDO Git hook, Token Optimizer hook, or Impeccable hook based on the available failure record. No active non-sample repository Git hooks are installed.
+- Targeted command checks: invoking the computer-use executable without a payload returned exit 1, `missing turn-ended payload` (expected for this intentionally incomplete probe; not evidence of the historical failure). With the documented JSON argument form, a 188-character synthetic payload exited 0. A 40,183-character synthetic payload failed process creation with WinError 206. Historical payload length was not logged, so the length-overflow mechanism is reproduced and is consistent with the production failure, but the exact length of that historical notification remains UNKNOWN. Windows `CreateProcessW` caps the command line at 32,767 characters including the terminator.
+- No safe project-local fix exists: the oversized JSON is attached by Codex when it launches the configured global notify process, before that process can truncate/read it. Per `AGENTS.md`, global Codex settings/hooks were not edited. A durable fix requires Codex to truncate the notification or deliver it through a file/stdin/IPC; changing to another command would retain the same Windows command-line limit and could break the turn-ended computer-use signal.
+- CI workflow now compares the Tauri output hash to the staged installer before upload. Targeted local comparison and manifest installer record check PASS; installer remained unchanged. Manifest regenerated because the workflow recipe changed. Hosted CI remains UNKNOWN: there is no Git remote, the tree is dirty, and commits are intentionally deferred to the final batch. `actionlint`, `yamllint`, and a YAML parser were unavailable; workflow syntax was only manually reviewed.
+- SmartScreen/AppControl remains UNKNOWN. Test only in a disposable Windows 11 VM snapshot using default policies and a browser-downloaded HTTPS artifact; observe warning/block and cancel without bypass or policy change. Do not add Mark-of-the-Web to or execute the production artifact on the developer host.
+- No installer build, install, GUI/backend lifecycle, uninstall, security bypass, commit, or push was repeated/performed in this audit. Sprint 16A IN_PROGRESS; Sprint 17 BLOCKED.
+
+## Sprint 16A hook/workflow audit - 2026-11-17 (latest)
+
+- Codex log evidence identifies `after_agent` / `legacy_notify`. Official Codex configuration documents `notify` as an external command receiving notification JSON as one argument; no supported file/stdin/IPC payload transport was found. Short JSON succeeded, while a 40,183-character payload failed process creation with WinError 206. Historical payload size is unknown. The failure occurs before a wrapper can execute.
+- Under the user authorization in this task, only the global `notify` key was removed after a verified backup (`C:\Users\Serhan\.codex\_backups\config.toml.pre-legacy-notify-disable-20261117T133842Z.bak`, SHA-256 `e6b91a11423b169b163a4dfe046c92edee51a94b4477917e95cc6352f08605a1`). TOML parsed; all other config values matched; hooks.json unchanged. `codex --version` returned 0. New Codex process required; after_agent turn-end was not retested. Legacy computer-use turn-ended notification is therefore disabled as a temporary workaround.
+- Workflow validation: official actionlint v1.7.12 checksum and attestation verified; targeted actionlint completed with exit 0. Hash guard was tested: equal inputs return 0; unequal inputs return 1. Local installer and manifest match and installer was not rebuilt.
+- Hosted CI: BLOCKED by no Git remote/default branch and final-batch commit/push policy. GitHub CLI auth is active; `serhankoral/kardo` is Private and empty/no default branch.
+- Windows safety: Smart App Control Off; Code Integrity enforcement 2 (Enforced), UMCI 0 (Off), per Microsoft documentation. Hyper-V VM query was Access Denied; WMI class query in root\\cimv2 failed (invalid class). No VM/browser download/MOTW security test; status UNKNOWN. No policy change or bypass.
+- Installer remains unsigned: `dist/Kardo-Setup-x64.exe`, 19,224,611 bytes, SHA-256 `FA56C1541A106EFC868889C81D62C1A62064D9BA6FAD232F3CC850400D556A57`, NotSigned.
+- Sprint 16A IN_PROGRESS; Sprint 16B IN_PROGRESS per latest user direction, earlier evidence retained pending re-audit; Sprint 17 BLOCKED. No commit/push; no successful installer/runtime tests repeated.
+## GitHub deletion, hook verification, and Sprint 16B audit - 2026-11-17
+
+- User reports `serhankoral/kardo` deleted; `gh repo view` confirms GitHub GraphQL cannot resolve it. Local repo remains at HEAD `449c2775e5e1be4d6780654ab638db169ec1d646`, no remote, 95 worktree entries. No reset, rewrite, commit, push, or repo recreation.
+- Hosted CI/source-to-hosted artifact match is BLOCKED: GitHub Actions needs a pushed workflow; the final-batch commit/push policy prevents that now. An empty private repo cannot run the workflow without a pushed revision. Recreate the Private repo at final delivery.
+- Hook check: global `notify` is absent. A new isolated CLI session using installed `codex.ps1 exec --ephemeral --sandbox read-only` returned READY, exit 0. Existing long-lived PID 4008 still logged `after_agent/legacy_notify` WinError 206 at 13:47:55 UTC, after the config edit at 13:38:42 UTC. This supports stale in-memory config in that process. No force close; other hooks remain untouched and `hooks.json` hash remains `9E9FA9C6EC89C727624C2613A7591F4F69FBD5131E1064A027EF8ED1111A4DED`.
+- Sprint 16B evidence re-audit used existing records, not rerun tests: live Executor success, fixture lifecycle failure/timeout/restart; live cancellation with task PIDs absent; declared result byte/hash validation; actual OmniRoute local provider/model/token reconciliation with ledger. Monetary tariff and generic semantics for tasks without declared artifacts remain UNKNOWN. Sprint 16B IN_PROGRESS per user direction; Sprint 17 BLOCKED.
+- Sprint 16A remains IN_PROGRESS: local actionlint/hash evidence remains PASS; hosted CI BLOCKED; SmartScreen/MOTW UNKNOWN because no safe isolated Windows VM was verified. No successful installer, GUI, backend, or uninstall test was repeated.
+## Authorized Private GitHub transfer and focused tests - 2026-11-17
+
+- User authorized early Private repo creation and scoped commit/push for CI. Created `https://github.com/serhankoral/kardo` under authenticated `serhankoral` account; GitHub reports visibility `PRIVATE`, no default branch yet. Added `origin`. No source push or stable Release yet.
+- Created local `main` from existing HEAD `449c2775e5e1be4d6780654ab638db169ec1d646`; the prior branch remains. Existing 95 worktree status entries were preserved; no reset/history rewrite.
+- Secret audit: Gitleaks 8.30.1 scanned 3 reachable commits and 622 Git-eligible candidate files (6,499,343 bytes). The three history matches were test-only fixtures: a fake token in the Codex fixture, a nonliteral `approval.token` reference, and a deliberate `OPENAI_API_KEY` redaction input. No real credential was found. Replaced one new token-shaped fixture response with `token=example-placeholder`; staged-diff scan is clean (0 findings). Sensitive/generated file-name inventory was empty. `.gitignore` keeps `.tools`, build, `dist`, `.env`, credentials, logs and DBs out.
+- Updated root README to current Sprint 16 status and unsigned/no-release limitations.
+- After test-contract fixes, `.venv/Scripts/python.exe -m unittest discover -s tests -p test_ai_orchestrator.py -v`: **14 passed**; `... -p test_codex_adapter.py -v`: **6 passed**. Initial run before fixture expectation updates had 3 constructor errors; second run after adding explicit estimate fields had 2 expected-JSON failures; final run after aligning those expected dictionaries passed. All failures and corrections remain visible in this record.
+- Hosted CI remains **NOT RUN** until the first source push. Sprint 16A remains IN_PROGRESS; SmartScreen/MOTW UNKNOWN (no safe VM verified). Sprint 16B remains IN_PROGRESS; Sprint 17 BLOCKED.

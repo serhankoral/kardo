@@ -4,6 +4,7 @@ import ipaddress
 import json
 import time
 from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Iterable
 from urllib.error import HTTPError, URLError
@@ -11,6 +12,7 @@ from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
 
 from .database import connect
+from .pricing import estimate_token_cost
 
 
 class OmniRouteError(RuntimeError):
@@ -37,8 +39,29 @@ class RoutingProfile:
     reasoning_effort: str | None = None
 
 
+@dataclass(frozen=True)
+class OmniRouteCompletion:
+    content: str
+    model: str
+    provider: str
+    input_tokens: int | None
+    output_tokens: int | None
+    total_tokens: int | None
+    cost_usd: str | None
+    cost_status: str
+    estimated_cost_usd: str | None
+    price_schedule_version: str | None
+    estimated_cost_basis: str | None
+    request_id: str | None
+    decision: str | None
+
+
+def _is_local_ollama_provider(provider: str | None) -> bool:
+    return provider is not None and provider.casefold() in {"ollama", "ollama-local"}
+
+
 class OmniRouteClient:
-    """Read-only local OmniRoute bridge; credentials are kept in memory only."""
+    """Local OmniRoute bridge; credentials are kept in memory only."""
 
     CAPABILITIES = {
         "attachment", "reasoning", "structured_output", "temperature",
@@ -137,6 +160,129 @@ class OmniRouteClient:
             )
         return result
 
+    def chat_completion(
+        self, model_id: str, messages: list[dict[str, str]], *, max_tokens: int = 2048,
+        idempotency_key: str | None = None, timeout_seconds: float = 180,
+        response_format: dict[str, str] | None = None,
+    ) -> OmniRouteCompletion:
+        """Create one non-streaming completion and retain only verifiable route telemetry."""
+        if not self.api_key:
+            raise OmniRouteError("omniroute_api_key_required", status_code=401)
+        if (not isinstance(model_id, str) or not model_id or len(model_id) > 300
+                or not isinstance(messages, list) or not messages or len(messages) > 100
+                or any(not isinstance(item, dict) or set(item) != {"role", "content"}
+                       or item["role"] not in {"system", "user", "assistant"}
+                       or not isinstance(item["content"], str) or len(item["content"]) > 100_000
+                       for item in messages)
+                or not isinstance(max_tokens, int) or isinstance(max_tokens, bool)
+                or not 1 <= max_tokens <= 16_384
+                or not isinstance(timeout_seconds, (int, float)) or isinstance(timeout_seconds, bool)
+                or not 1 <= timeout_seconds <= 600
+                or response_format not in (None, {"type": "json_object"})):
+            raise OmniRouteError("omniroute_completion_request_invalid")
+        if idempotency_key is not None and (
+            not isinstance(idempotency_key, str) or not idempotency_key
+            or len(idempotency_key) > 200 or any(not char.isprintable() for char in idempotency_key)
+        ):
+            raise OmniRouteError("omniroute_idempotency_key_invalid")
+        request_payload: dict[str, object] = {
+            "model": model_id, "messages": messages, "max_tokens": max_tokens,
+            "stream": False,
+        }
+        if response_format is not None:
+            request_payload["response_format"] = response_format
+        payload = json.dumps(request_payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        headers = {
+            **self._auth_header(self.api_key),
+            "Accept": "application/json", "Content-Type": "application/json",
+        }
+        if idempotency_key is not None:
+            headers["Idempotency-Key"] = idempotency_key
+        request = Request(self.base_url + "/v1/chat/completions", data=payload,
+                          headers=headers, method="POST")
+        try:
+            with urlopen(request, timeout=timeout_seconds) as response:
+                if response.status < 200 or response.status >= 300:
+                    raise OmniRouteError("omniroute_http_error", status_code=response.status)
+                raw = response.read(5_000_001)
+                response_headers = response.headers
+        except HTTPError as exc:
+            if exc.code in {401, 403}:
+                raise OmniRouteError("omniroute_auth_required", status_code=exc.code) from None
+            raise OmniRouteError("omniroute_http_error", status_code=exc.code) from None
+        except (URLError, TimeoutError, OSError):
+            raise OmniRouteError("omniroute_unavailable") from None
+        if len(raw) > 5_000_000:
+            raise OmniRouteError("omniroute_response_too_large")
+        try:
+            value = json.loads(raw)
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            raise OmniRouteError("omniroute_response_invalid_json") from None
+        try:
+            choice = value["choices"][0]
+            message = choice["message"]
+            content = message["content"]
+        except (TypeError, KeyError, IndexError):
+            raise OmniRouteError("omniroute_completion_response_invalid") from None
+        if not isinstance(content, str):
+            raise OmniRouteError("omniroute_completion_response_invalid")
+        usage = value.get("usage") if isinstance(value, dict) else None
+        usage = usage if isinstance(usage, dict) else {}
+        model = response_headers.get("X-OmniRoute-Model")
+        provider = response_headers.get("X-OmniRoute-Provider")
+        decision = response_headers.get("X-OmniRoute-Decision")
+        if not provider and isinstance(decision, str):
+            provider = next((part.split("=", 1)[1].strip() for part in decision.split(";")
+                             if part.strip().startswith("provider=")), None)
+        cost = self._nonnegative_decimal(response_headers.get("X-OmniRoute-Response-Cost"))
+        input_tokens = self._token_count(usage.get("prompt_tokens"))
+        output_tokens = self._token_count(usage.get("completion_tokens"))
+        actual_model = model if isinstance(model, str) and model else "UNKNOWN"
+        actual_provider = provider if isinstance(provider, str) and provider else "UNKNOWN"
+        input_tokens = input_tokens if input_tokens is not None else self._token_count(
+            response_headers.get("X-OmniRoute-Tokens-In")
+        )
+        output_tokens = output_tokens if output_tokens is not None else self._token_count(
+            response_headers.get("X-OmniRoute-Tokens-Out")
+        )
+        estimated_cost, schedule_version, estimate_basis = estimate_token_cost(
+            actual_provider, actual_model, input_tokens, output_tokens,
+        )
+        return OmniRouteCompletion(
+            content=content,
+            model=actual_model,
+            provider=actual_provider,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            total_tokens=self._token_count(usage.get("total_tokens")),
+            cost_usd=cost,
+            cost_status="reported" if cost is not None and Decimal(cost) > 0 else
+            "free_or_unpriced" if cost is not None else "UNKNOWN",
+            estimated_cost_usd=estimated_cost,
+            price_schedule_version=schedule_version,
+            estimated_cost_basis=estimate_basis,
+            request_id=response_headers.get("X-OmniRoute-Request-Id"),
+            decision=decision,
+        )
+
+    @staticmethod
+    def _token_count(value: object) -> int | None:
+        if isinstance(value, str) and value.isdecimal():
+            value = int(value)
+        return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
+
+    @staticmethod
+    def _nonnegative_decimal(value: str | None) -> str | None:
+        if value is None:
+            return None
+        try:
+            number = Decimal(value)
+        except InvalidOperation:
+            return None
+        if not number.is_finite() or number < 0:
+            return None
+        return format(number, "f")
+
     def _get_json(self, path: str, headers: dict[str, str]) -> dict[str, object]:
         request = Request(self.base_url + path, headers={**headers, "Accept": "application/json"})
         try:
@@ -193,7 +339,7 @@ class ModelRouter:
             raise OmniRouteError("routing_profile_duplicate_model")
         models = list(catalog)
         if profile.name == "kardo-local":
-            models = [model for model in models if model.provider and model.provider.casefold() == "ollama"]
+            models = [model for model in models if _is_local_ollama_provider(model.provider)]
         models = [model for model in models if required.issubset(model.capabilities)]
         by_id = {model.id: model for model in models}
         if profile.preferred_model_ids:
@@ -250,7 +396,7 @@ class RoutingProfileStore:
             if not ModelRouter.REQUIRED_CAPABILITIES[profile.name].issubset(model.capabilities):
                 raise OmniRouteError("model_capability_not_supported")
             if profile.name == "kardo-local" and (
-                not model.provider or model.provider.casefold() != "ollama"
+                not _is_local_ollama_provider(model.provider)
             ):
                 raise OmniRouteError("model_not_local_ollama")
             if profile.reasoning_effort is not None and profile.reasoning_effort not in model.reasoning_efforts:

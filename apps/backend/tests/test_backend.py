@@ -16,21 +16,25 @@ import httpx
 
 from kardo_backend.app import create_app
 from kardo_backend.config import Settings
+from kardo_backend.credential_store import CredentialStore
 from kardo_backend.database import MigrationError, connect, migrate
 from kardo_backend.doctor import collect_diagnostics
+from kardo_backend.omniroute import ModelInfo
+from kardo_backend.security import ActorKind, AuthorizationService, Principal
+from kardo_backend.tasks import TaskService
 
 
 class MigrationTests(unittest.TestCase):
     def test_empty_database_upgrades_to_current_schema_and_wal(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             database = Path(temporary) / "empty.sqlite3"
-            self.assertEqual(migrate(database), 5)
-            self.assertEqual(migrate(database), 5)
+            self.assertEqual(migrate(database), 13)
+            self.assertEqual(migrate(database), 13)
             with connect(database) as connection:
                 self.assertEqual(connection.execute("PRAGMA journal_mode").fetchone()[0], "wal")
-                self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 5)
+                self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 13)
                 self.assertEqual(
-                    connection.execute("SELECT COUNT(*) FROM schema_migrations").fetchone()[0], 5
+                    connection.execute("SELECT COUNT(*) FROM schema_migrations").fetchone()[0], 13
                 )
 
     def test_prior_version_upgrade_preserves_data(self) -> None:
@@ -43,7 +47,7 @@ class MigrationTests(unittest.TestCase):
                     ("theme", "system"),
                 )
                 connection.commit()
-            self.assertEqual(migrate(database), 5)
+            self.assertEqual(migrate(database), 13)
             with connect(database) as connection:
                 row = connection.execute(
                     "SELECT value, updated_at FROM app_settings WHERE key = ?", ("theme",)
@@ -63,10 +67,116 @@ class MigrationTests(unittest.TestCase):
             with self.assertRaises(MigrationError):
                 migrate(database)
 
+    def test_sprint16b_migration_preserves_codex_history_and_adds_planner_role(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            database = Path(temporary) / "sprint16b.sqlite3"
+            self.assertEqual(migrate(database, target_version=11), 11)
+            authorization = AuthorizationService(database)
+            tasks = TaskService(database, authorization)
+            principal = Principal(ActorKind.DESKTOP, frozenset({"project:migration"}))
+            task, _ = tasks.create(
+                principal,
+                resource="project:migration",
+                idempotency_key="before-0012",
+                request={"title": "Before migration", "prompt": "preserve session"},
+            )
+            with connect(database) as connection:
+                connection.execute(
+                    """INSERT INTO codex_sessions
+                       (task_id,thread_id,workspace,codex_version,status,created_at,updated_at,role)
+                       VALUES(?,?,?,?,?,?,?,'executor')""",
+                    (task["task_id"], "thread-before-0012", temporary, "0.167.2", "active", 1, 1),
+                )
+                connection.execute(
+                    """INSERT INTO codex_turns
+                       (turn_id,task_id,status,started_at,role) VALUES(?,?,'running',1,'executor')""",
+                    ("turn-before-0012", task["task_id"]),
+                )
+                connection.execute(
+                    """INSERT INTO codex_session_events
+                       (task_id,turn_id,sequence,method,payload_json,occurred_at)
+                       VALUES(?,? ,1,'turn/started','{}',1)""",
+                    (task["task_id"], "turn-before-0012"),
+                )
+                connection.commit()
+
+            self.assertEqual(migrate(database), 13)
+            with connect(database) as connection:
+                connection.execute(
+                    "UPDATE codex_sessions SET role='planner' WHERE task_id=?", (task["task_id"],)
+                )
+                connection.execute(
+                    "UPDATE codex_turns SET role='planner' WHERE turn_id='turn-before-0012'"
+                )
+                self.assertEqual(
+                    connection.execute(
+                        "SELECT thread_id,role FROM codex_sessions WHERE task_id=?", (task["task_id"],)
+                    ).fetchone()["thread_id"],
+                    "thread-before-0012",
+                )
+                self.assertEqual(
+                    connection.execute("SELECT role FROM codex_sessions WHERE task_id=?", (task["task_id"],)).fetchone()[0],
+                    "planner",
+                )
+                self.assertEqual(
+                    connection.execute("SELECT COUNT(*) FROM codex_session_events WHERE task_id=?", (task["task_id"],)).fetchone()[0],
+                    1,
+                )
+                self.assertEqual(connection.execute("PRAGMA foreign_key_check").fetchall(), [])
+
+    def test_orchestration_cancellation_migration_preserves_runs_and_foreign_keys(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            database = Path(temporary) / "orchestration-cancel.sqlite3"
+            self.assertEqual(migrate(database, target_version=12), 12)
+            authorization = AuthorizationService(database)
+            tasks = TaskService(database, authorization)
+            principal = Principal(ActorKind.DESKTOP, frozenset({"project:migration"}))
+            task, _ = tasks.create(
+                principal, resource="project:migration", idempotency_key="cancel-v13",
+                request={"title": "Cancelled run", "prompt": "preserve the record"},
+            )
+            with connect(database) as connection:
+                connection.execute(
+                    "INSERT INTO orchestration_runs(task_id,state,planner_role,reason_code,created_at,updated_at) "
+                    "VALUES(?, 'blocked', 'planner', 'before_v13', 1, 2)",
+                    (task["task_id"],),
+                )
+                connection.commit()
+            self.assertEqual(migrate(database), 13)
+            with connect(database) as connection:
+                row = connection.execute(
+                    "SELECT state,planner_role,reason_code,updated_at FROM orchestration_runs WHERE task_id=?",
+                    (task["task_id"],),
+                ).fetchone()
+                self.assertEqual(tuple(row), ("blocked", "planner", "before_v13", 2))
+                connection.execute(
+                    "UPDATE orchestration_runs SET state='cancelled',reason_code='task_cancelled' WHERE task_id=?",
+                    (task["task_id"],),
+                )
+                self.assertEqual(connection.execute("PRAGMA foreign_key_check").fetchall(), [])
+
 
 class ApiTests(unittest.TestCase):
     def test_health_requires_authentication_and_doctor_is_read_only(self) -> None:
         asyncio.run(self._exercise_api())
+
+    def test_locale_setting_is_authenticated_validated_and_persistent(self) -> None:
+        asyncio.run(self._exercise_locale_setting())
+
+    async def _exercise_locale_setting(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            database = Path(temporary) / "locale.sqlite3"
+            token = "locale-test-token"
+            app = create_app(Settings(database_path=database, api_token=token))
+            async with app.router.lifespan_context(app):
+                transport = httpx.ASGITransport(app=app)
+                async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:49173") as client:
+                    self.assertEqual((await client.get("/api/settings/locale")).status_code, 401)
+                    headers = {"Authorization": f"Bearer {token}"}
+                    self.assertEqual((await client.get("/api/settings/locale", headers=headers)).json(), {"locale": "en"})
+                    self.assertEqual((await client.put("/api/settings/locale", headers=headers, json={"locale": "tr"})).json(), {"locale": "tr"})
+                    self.assertEqual((await client.get("/api/settings/locale", headers=headers)).json(), {"locale": "tr"})
+                    self.assertEqual((await client.put("/api/settings/locale", headers=headers, json={"locale": "fr"})).status_code, 422)
 
     async def _exercise_api(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -91,13 +201,88 @@ class ApiTests(unittest.TestCase):
                     headers = {"Authorization": f"Bearer {token}"}
                     response = await client.get("/api/health", headers=headers)
                     self.assertEqual(response.status_code, 200)
-                    self.assertEqual(response.json()["schema_version"], 5)
+                    self.assertEqual(response.json()["schema_version"], 13)
                     before = database.stat().st_mtime_ns
                     doctor = await client.get("/api/doctor", headers=headers)
                     after = database.stat().st_mtime_ns
                     self.assertEqual(doctor.status_code, 200)
                     self.assertIn("python", doctor.json()["tools"])
                     self.assertEqual(before, after)
+
+    def test_omniroute_credential_api_is_authenticated_and_never_echoes_secret(self) -> None:
+        asyncio.run(self._exercise_omniroute_credential_api())
+
+    async def _exercise_omniroute_credential_api(self) -> None:
+        from unittest.mock import patch
+
+        from tests.test_credential_store import _TestProtector
+
+        with tempfile.TemporaryDirectory() as temporary:
+            database = Path(temporary) / "api.sqlite3"
+            token = "omniroute-api-test-token"
+            app = create_app(Settings(database_path=database, api_token=token))
+            async with app.router.lifespan_context(app):
+                store_path = Path(temporary) / "credentials" / "encrypted.bin"
+                app.state.omniroute_credentials = CredentialStore(store_path, _TestProtector())
+                transport = httpx.ASGITransport(app=app)
+                async with httpx.AsyncClient(
+                    transport=transport, base_url="http://127.0.0.1:49173"
+                ) as client:
+                    self.assertEqual(
+                        (await client.put("/api/omniroute/credential", json={"credential": "fake"})).status_code,
+                        401,
+                    )
+                    headers = {"Authorization": f"Bearer {token}"}
+                    missing = await client.get("/api/omniroute/models", headers=headers)
+                    self.assertEqual(missing.status_code, 401)
+                    secret = "synthetic-omniroute-api-key"
+                    saved = await client.put(
+                        "/api/omniroute/credential", headers=headers,
+                        json={"credential": secret},
+                    )
+                    self.assertEqual(saved.status_code, 200)
+                    self.assertEqual(saved.json(), {"configured": True})
+                    self.assertNotIn(secret.encode(), store_path.read_bytes())
+
+                    class FakeOmniRouteClient:
+                        def __init__(self, *, api_key: str) -> None:
+                            self.api_key = api_key
+
+                        def models(self) -> list[ModelInfo]:
+                            if self.api_key != secret:
+                                raise AssertionError("credential was not supplied to the adapter")
+                            return [ModelInfo(
+                                "discovered-model", "fixture", 8000, None,
+                                frozenset({"tool_calling"}), frozenset(),
+                            )]
+
+                    with patch("kardo_backend.app.OmniRouteClient", FakeOmniRouteClient):
+                        listed = await client.get("/api/omniroute/models", headers=headers)
+                    self.assertEqual(listed.status_code, 200)
+                    self.assertIn("discovered-model", listed.text)
+                    self.assertNotIn(secret, listed.text)
+                    with patch("kardo_backend.app.OmniRouteClient", FakeOmniRouteClient):
+                        saved_profile = await client.put(
+                            "/api/omniroute/profiles", headers=headers,
+                            json={"name": "kardo-default", "preferred_model_ids": ["discovered-model"]},
+                        )
+                        profile = await client.get(
+                            "/api/omniroute/profiles/kardo-default", headers=headers
+                        )
+                        selection = await client.get(
+                            "/api/omniroute/profiles/kardo-default/selection", headers=headers
+                        )
+                        rejected = await client.put(
+                            "/api/omniroute/profiles", headers=headers,
+                            json={"name": "kardo-default", "preferred_model_ids": ["not-discovered"]},
+                        )
+                    self.assertEqual(saved_profile.status_code, 200)
+                    self.assertEqual(profile.json()["preferred_model_ids"], ["discovered-model"])
+                    self.assertEqual(selection.json()["model"]["id"], "discovered-model")
+                    self.assertEqual(rejected.status_code, 422)
+                    deleted = await client.delete("/api/omniroute/credential", headers=headers)
+                    self.assertEqual(deleted.status_code, 200)
+                    self.assertFalse(deleted.json()["configured"])
 
 
 class ProcessLifecycleTests(unittest.TestCase):
@@ -149,6 +334,35 @@ class ProcessLifecycleTests(unittest.TestCase):
                     process.wait(timeout=5)
                 if process.stdin is not None:
                     process.stdin.close()
+                if process.stdout is not None:
+                    process.stdout.close()
+
+    def test_backend_stops_when_supervisor_closes_stdin(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            environment = os.environ.copy()
+            environment["KARDO_DATABASE_PATH"] = str(Path(temporary) / "stdin-eof.sqlite3")
+            environment["KARDO_API_TOKEN"] = "stdin-eof-test-token"
+            process = subprocess.Popen(
+                [sys.executable, "-m", "kardo_backend", "--port", "0"],
+                cwd=Path(__file__).parents[1],
+                env=environment,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                text=True,
+            )
+            try:
+                self.assertIsNotNone(process.stdout)
+                ready = json.loads(process.stdout.readline())
+                self.assertEqual(ready["event"], "ready")
+                self.assertIsNotNone(process.stdin)
+                process.stdin.close()
+                process.wait(timeout=5)
+                self.assertEqual(process.returncode, 0)
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                    process.wait(timeout=5)
                 if process.stdout is not None:
                     process.stdout.close()
 

@@ -204,6 +204,7 @@ class TaskService:
         principal: Principal,
         approval_token: str,
         lease_seconds: int = 300,
+        approval_scope: tuple[str, ...] = (),
     ) -> dict[str, object]:
         if principal.kind is not ActorKind.BACKEND:
             raise SecurityError("execution_actor_denied")
@@ -225,7 +226,7 @@ class TaskService:
             "task.execute",
             task["resource"],
             target=task_id,
-            arguments=(task["request_digest"],),
+            arguments=(task["request_digest"], *approval_scope),
             approval_token=approval_token,
         )
         now = int(self.clock())

@@ -1,0 +1,94 @@
+name: Windows unsigned build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-unsigned-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - name: Check out source without persisted credentials
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26.13.1
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+
+      - name: Set up Python
+        uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: 3.12.14
+
+      - name: Install backend dependencies
+        shell: pwsh
+        run: |
+          python -m venv apps/backend/.venv
+          apps/backend/.venv/Scripts/python.exe -m pip install --disable-pip-version-check -r apps/backend/requirements.lock -r apps/backend/requirements-build.lock
+
+      - name: Run backend tests
+        working-directory: apps/backend
+        run: .venv/Scripts/python.exe -m unittest discover -s tests -v
+
+      - name: Build and smoke-test frozen backend
+        working-directory: apps/backend
+        run: |
+          .venv/Scripts/python.exe scripts/build_backend.py
+          .venv/Scripts/python.exe scripts/smoke_frozen_backend.py
+
+      - name: Install frontend dependencies and build
+        working-directory: apps/desktop
+        run: |
+          npm ci
+          npm run build
+
+      - name: Check Rust application
+        working-directory: apps/desktop/src-tauri
+        run: cargo check --locked
+
+      - name: Build unsigned NSIS installer
+        working-directory: apps/desktop
+        run: npm run tauri -- build --bundles nsis
+
+      - name: Record installer hash and unsigned status
+        shell: pwsh
+        run: |
+          $source = 'apps/desktop/src-tauri/target/release/bundle/nsis/Kardo_0.1.0_x64-setup.exe'
+          if (!(Test-Path -LiteralPath $source)) { throw 'Unsigned NSIS installer was not produced.' }
+          New-Item -ItemType Directory -Path 'dist' -Force | Out-Null
+          $installer = 'dist/Kardo-Setup-x64.exe'
+          Copy-Item -LiteralPath $source -Destination $installer -Force
+          if (!(Test-Path -LiteralPath $installer)) { throw 'Unsigned NSIS installer was not produced.' }
+          $sourceHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $source).Hash
+          $installerHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $installer).Hash
+          if ($sourceHash -ne $installerHash) { throw 'Staged installer hash does not match the Tauri build output.' }
+          $signature = Get-AuthenticodeSignature -LiteralPath $installer
+          if ($signature.Status -ne 'NotSigned') { throw "Expected an unsigned artifact; Authenticode status was $($signature.Status)." }
+          $installerHash
+
+      - name: Write source and artifact manifest
+        run: apps/backend/.venv/Scripts/python.exe scripts/write_unsigned_artifact_manifest.py
+
+      - name: Upload unsigned installer artifact
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: kardo-windows-unsigned-${{ github.sha }}
+          path: |
+            dist/Kardo-Setup-x64.exe
+            dist/Kardo-Setup-x64.manifest.json
+          if-no-files-found: error
+          retention-days: 14

@@ -1,6 +1,6 @@
 # AI Prompt Orchestrator
 
-**Status:** Proposed; implementation is assigned to Sprint 16B. No runtime feature or provider integration is implemented by this document.
+**Status:** IN_PROGRESS; implementation is assigned to Sprint 16B. Current implementation and evidence are recorded in `tasks/SPRINT-16B-AI-PROMPT-ORCHESTRATOR.md`; unresolved acceptance criteria remain blockers.
 
 ## Purpose and boundaries
 
@@ -32,6 +32,7 @@ flowchart TD
 4. Select provider and model through the existing Router using this priority and policy:
    - **Default:** the active Codex CLI session through Codex app-server for Planner, Consultant, and Executor roles. Reuse the user's existing supported Codex authentication; do not require a separate OpenAI API key.
    - **Local alternative:** Ollama for roles/tasks whose installed model capabilities meet the requirement and whose use is allowed by the user's provider policy. Ollama does not silently replace Codex Executor tool execution or app-server approvals.
+   - **Consultant option:** the user may explicitly choose a configured OmniRoute `kardo-consultant` route for one advisory review. Only discovered models and verified metadata are eligible; the request must satisfy privacy consent and budget policy. Reported provider/model/usage is recorded separately from estimates. This option does not submit the Executor coding turn through OmniRoute.
    - **Explicit API option:** a supported OpenAI API route may be used only after the user explicitly configures it and the task's privacy/provider policy permits sending that content. API entitlement and billing are separate from ChatGPT subscriptions.
    Provider changes follow the user's saved policy or explicit per-run choice. Never silently fall back or cross a local/cloud privacy boundary. If the selected provider is unavailable and no permitted alternative is configured, preserve the task and report it as blocked.
 5. Prepare a prompt from the validated brief, allowed context, acceptance checks, and explicit instructions. Validate size and scope before submission. Present approval for critical operations using the existing authorization and Codex approval mechanisms.
@@ -45,6 +46,7 @@ flowchart TD
 - Codex app-server using the active Codex CLI session is the default and does not require a separate OpenAI API key.
 - Ollama remains an optional local route when its discovered capabilities support the role/task. It cannot replace Codex app-server's Executor approvals or tool execution.
 - OpenAI API access is optional, Consultant-advisory only by default, and requires explicit user configuration. It is distinct from a ChatGPT subscription. Store its credential in the approved OS credential store and pass it only to the selected adapter.
+- OmniRoute may be selected explicitly for Consultant advisory calls through the saved `kardo-consultant` profile. Its live completion and usage metadata must be proven separately; its health/model catalog cannot be treated as inference evidence. It is not the Executor tool runtime.
 - When a provider is absent or unavailable, follow the saved provider/privacy policy; request a per-run choice when the policy does not already permit an alternative. Never silently reroute content across privacy boundaries.
 - If no eligible provider is available, preserve the task and prepared brief and report a recoverable blocked state. Do not repeatedly probe providers or retry without budget and timeout checks.
 - Consultant advice is advisory. Planner plans, Consultant findings, and retrieved memories cannot grant permissions or change authorization decisions.
@@ -69,3 +71,7 @@ The task/event store remains the source of truth. Add a versioned migration for 
 ## Acceptance evidence for Sprint 16B
 
 Sprint 16B should prove: Planner and Consultant roles are reused; app-server receives prompts over the supported protocol; provider/model selection honors discovered capabilities and budgets; optional API and local/no-API paths are explicit; scoped memory provenance survives prompt preparation; duplicate prompts are suppressed; results distinguish success, failure, and incomplete work; critical operations remain approval-gated; timeouts/cancellation/iteration caps work; token/cost records preserve reported-versus-estimated provenance; and secrets are absent from logs and persistence. Cross-module tests must use fixtures for repeatable provider behavior and a real local app-server capability check when available.
+
+## Verified artifact assertion and process evidence — 2026-11-16
+
+Executor tasks may optionally include an expected workspace-relative file and SHA-256. The backend rejects traversal, symlink, and non-regular-file targets; it records byte count and both hashes. A mismatch or missing asserted output fails the task; without an explicit assertion, semantic correctness remains `UNKNOWN`. Executor outcome evidence also captures Toolhelp process descendants while running and before/after root shutdown, keyed by PID plus creation time. Automated fixture coverage passed; a new authenticated GUI run using the fields is still required before claiming live acceptance.

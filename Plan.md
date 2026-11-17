@@ -4,7 +4,7 @@
 **Hazırlanma tarihi:** 16 Kasım 2026  
 **Proje:** KARDO  
 **Çalışma dizini:** `E:\Kardo`  
-**Hedef ürün:** Codex tabanlı, tek arayüzden yönetilen, çok sağlayıcılı ve kalıcı hafızalı Windows AI Software Engineering Platform; doğrulanmış `Kardo-Setup-x64.exe` ve **Private** GitHub depo/Release teslimi.
+Product target: A working Windows desktop app, unsigned Windows installer tested on Windows, and public GitHub source after secret/privacy scrubbing.
 
 > **Kaynak ve kesinlik notu:** Bu çalışma, Beyin Yapısı 1–5 görüşmelerine ilişkin erişilebilir konuşma özetleri, mevcut konuşmada aktarılan kararlar ve 15 Kasım 2026 tarihli KARDO HANDOFF metni üzerinden birleştirildi. Beş sohbetin tamamının satır satır dökümleri bu işlemde bağımsız olarak erişilebilir değildi. Bu nedenle aşağıdaki **tarihsel özet** kayıp transkriptlerin birebir dökümü değildir. 16 Kasım 2026 Sprint 01 kapanışı, kullanıcının paylaştığı Codex raporuna dayanır; yerel dosyalar bağımsız açılıp test edilmedi. Önerilen yeni sprint kırılımları mevcut yerel planla karşılaştırılmadan kanonik kabul edilmemelidir.
 
@@ -25,11 +25,25 @@ KARDO, Codex CLI/App Server'ın yerine yeni bir harness geliştirmek **değil**,
 | Sprint 02 | COMPLETED (2026-11-16) | `tasks/SPRINT-02.md`; 16 backend tests reported |
 | Sprint 03 | COMPLETED (2026-11-16) | `tasks/SPRINT-03.md`; 22 backend tests reported |
 | Sprint 04 | COMPLETED foundations (2026-11-16) | `tasks/SPRINT-04.md`; 25 tests; live authenticated model turn NOT TESTED |
-| Sprint 05 | IN_PROGRESS | Loopback adapter implemented; live catalog returned 401; see `tasks/SPRINT-05.md` |
+| Sprint 05 | COMPLETED (2026-11-16) | Authenticated catalog returned 708 models; `kardo-default` resolved to `auto/best-coding`; no inference call; see `tasks/SPRINT-05.md` |
+| Sprint 06 | COMPLETED (2026-11-16) | Token budgets/usage ledger; 44 backend tests passed; no inference call; see `tasks/SPRINT-06.md` |
+| Sprint 07 | COMPLETED (2026-11-16) | Strict plan schema, approval state machine, separate execute gate; 51 backend tests passed |
+| Sprint 08 | COMPLETED | Backend executor/consultant Codex role policies; live model run and UI role/approval flow remain unverified; see `tasks/SPRINT-08.md` |
+| Sprint 09 | COMPLETED | Optional loopback Ollama route, Qwen discovery, local-only UI action; local Qwen smoke returned expected text; see `tasks/SPRINT-09.md` |
+| Sprint 10 | COMPLETED | Scoped SQLite memory, consented Mem0 search contract, explicit additive Obsidian export; live Mem0/real vault NOT TESTED; see `tasks/SPRINT-10.md` |
+| Sprint 11 | COMPLETED | Evidence-backed project experiences with controlled cross-project promotion and failure/conflict retention; see `tasks/SPRINT-11.md` |
+| Sprint 12 | COMPLETED | Persisted dry-run memory maintenance schedules, retries, integrity reports, and approval-gated archive copies; see `tasks/SPRINT-12.md` |
+| Sprint 13 | COMPLETED | Approval-bound Docker invocation, timeout/cancel, isolation and real local-image smoke passed; WSL execution unavailable on this host and fails closed; see `tasks/SPRINT-13.md` |
+| Sprint 14 | COMPLETED | Task event log, service error rendering, keyboard operation, 742 px layout and fail-closed approval state verified in the real Tauri UI; see `tasks/SPRINT-14.md` |
+| Sprint 15 | COMPLETED | Optional official Gemini Notebook read-only OAuth connector implemented and fixture/UI verified; live user OAuth remains NOT TESTED; see `tasks/SPRINT-15.md` |
+| Sprint 16 | COMPLETED (2026-11-16) | 89 backend tests, integration/load budgets PASS; npm audit 0 vulnerabilities; RustSec has two documented GTK/Linux-only warnings absent from Windows x64 graph; see `tasks/SPRINT-16.md` |
+| Sprint 16A | IN_PROGRESS | Frozen backend sidecar and unsigned NSIS installer build/run are partially verified locally; reproducible CI and clean-profile acceptance remain open. See `tasks/SPRINT-16A-WINDOWS-BUILD-RUNNER.md`. |
+| Sprint 16B | IN_PROGRESS (reopened 2026-11-17 per latest user direction) | Previous completion evidence is retained historically; re-audit Executor lifecycle, cancellation/result verification, provider usage reconciliation, and real GUI acceptance before closure. See `tasks/SPRINT-16B-AI-PROMPT-ORCHESTRATOR.md`. |
+| Sprint 17 | BLOCKED | Depends on Sprint 16A acceptance; do not start upgrade/distribution acceptance until the build lane and clean-profile test pass. |
 | Wry eski callback takılmasının kök nedeni | UNKNOWN | Son denemede tekrar oluşmadı |
 | Backend kapanışı | PASS | `shutdown`, `forced=false`, exit 0; süreç ağacı son probe'da doğrulandı |
 | Kurulum EXE / tüm sonraki sprintler | Henüz teslim edildiğine dair kanıt yok | Plan/hedef |
-| Nihai GitHub Private depo ve Release | Henüz oluşturulduğuna dair kanıt yok | Plan/hedef |
+| Final GitHub public source and Release | Authorized; final secret/privacy audit, product acceptance, and batched final commit remain | Final delivery stage |
 
 ---
 
@@ -266,6 +280,11 @@ Hedef politikası: otomatik branch, saatlik ve kapanış anı akıllı yedekleme
 |---|---|---|
 | 00 — Temel hazırlık | COMPLETED | Codex App Server/OmniRoute temel testleri, backend tabanları; commit `9004484` |
 | 01 — GUI lifecycle | **10/10 PASS (raporlandı)** | Registry Wry, pencere, doğal exit, backend stdin shutdown ve süreç ağacı; önceki hatanın kök nedeni UNKNOWN |
+| 02 - Security/Authorization | COMPLETED (2026-11-16) | `tasks/SPRINT-02.md`; 16 backend tests reported |
+| 03 - Task management | COMPLETED (2026-11-16) | `tasks/SPRINT-03.md`; 22 backend tests reported |
+| 04 - Codex adapter/session foundations | COMPLETED (2026-11-16) | `tasks/SPRINT-04.md`; 25 tests; authenticated live model turn NOT TESTED |
+
+**Authoritative local sequence:** Repository task files define the dependency-ordered implementation. Sprint 16A is the active Windows build/package task (unsigned path only); Sprint 16B is reopened for current acceptance audit; Sprint 17 remains blocked until all dependencies pass. Follow `AGENTS.md`; do not advance based only on roadmap summaries.
 
 ### Planlanan sprintler
 
@@ -290,7 +309,7 @@ Hedef politikası: otomatik branch, saatlik ve kapanış anı akıllı yedekleme
 | **17 — Backup, Restore & Recovery** | Kullanıcı/proje/hafıza/SQLite/Docker/konuşma kayıtlarını yedekle ve geri yükle | Gerçek izole restore testi; checksum, parça parça hata raporu |
 | **18 — Security, Install & First Run** | Yetki, kod imzalama seçenekleri, ilk kurulum sihirbazı, prereq kontrolü | Temiz cihazda config, login ve hata toleransı |
 | **19 — Maintenance & Release Engineering** | Sürüm, güncelleme, rollback, kaldırma, sağlık ve release otomasyonu | Güncelleme ve uninstall testleri; veri korunuyor |
-| **20 — Windows Distribution & Final GitHub Delivery** | NSIS EXE, varsa MSI; smoke/clean install; özel GitHub repo, README, Release, SHA-256 | Setup kurulum PASS, görev PASS, repo Private, Release ve hash PASS |
+| 20 - Windows Distribution & Final GitHub Delivery | NSIS EXE; clean install; public source after scrub; README and release hash | Installer acceptance PASS, public source audit PASS, release hash PASS |
 
 **Bağımlılıklar:** 03→05/06; 04+05→07; 08→11/16B; 09→16B; 13→17; 18+19→20. Sprint 02–20 kapsamları mevcut gerçek sprint dosyaları incelenip uyarlanır; sayı yapay olarak öncelik kaydırmamalı.
 
@@ -338,9 +357,9 @@ Güncelleme kanalını ve checksum/imzalama doğrulamasını kullan; release ön
 
 ---
 
-## 10. Nihai Private GitHub deposu
+## 10. Nihai GitHub deposu ve public kaynak yay?n?
 
-**Zorunlu teslim:** Tüm sprintler ve kurulum doğrulandığında `Kardo` adlı (veya var olan doğru) **Private** repo. İkinci depo gereksiz açılmamalı.
+**Required delivery:** After sprint and Windows installer acceptance, publish the Kardo source publicly only after removing API keys, credentials, user data, and local operational records. Batch commits at final delivery.
 
 ### Depo içeriği
 
@@ -359,11 +378,11 @@ Kardo/
 
 README: ürün nedir, neden Codex üstünde, özellikler, gerçek ekran görüntüleri, gereksinimler, Setup kurulumu, ilk kurulum, Codex/OmniRoute, çoklu hesap/kota, danışman, hafıza, Docker/GitHub, yedek/geri yükle, mimari, geliştirme ve sınırlamalar.
 
-**Release:** `Kardo-Setup-x64.exe`, varsa MSI, sürüm notları, SHA-256. `v1.0.0` yalnız gerçekten kararlıysa. Repo görünürlüğü PRIVATE olarak doğrulanır. API anahtarı, OAuth token, `.env`, kullanıcı DB'si, Mem0/Obsidian özel hafızaları, Docker volumes ve kişisel sohbetler **yüklenmez**. Sadece `.gitignore` yeterli değildir; geçmiş ve staged commit'ler de secrets taramasından geçer.
+**Release:** Publish the unsigned installer only with unsigned status and SHA-256. Publish source publicly only after reviewing tracked files, untracked files, and Git history for credentials, user databases, private memory, local logs, and machine-specific records.
 
 ### GitHub teslim kabulü
 
-- Private repo mevcut ve doğru hesaba bağlı.
+- Public source repository contains only audited source and documentation; no secrets or private user data.
 - Kod ve dokümantasyon gerçek güncel sürümde.
 - README kurulum talimatları kullanılarak tekrar edilebilir.
 - Kurulum paketi Release'de ve hash eşleşiyor.
@@ -385,7 +404,7 @@ README: ürün nedir, neden Codex üstünde, özellikler, gerçek ekran görünt
 | Bütçe | 0 USD ek API bütçesi ile ücretli çağrı engeli | Policy test |
 | Hafıza | Proje izolasyonu, dedup, restore | DB/Obsidian/Mem0 fixture |
 | Docker | Yalnız ilgili proje, volume koruma | Container health + restore |
-| GitHub | Private repo/branch/release ve secrets engeli | API ve remote check |
+| GitHub | Public source repository; audited contents and history, no secrets | API and remote check |
 | Installer | Temiz sistemde kurulum, launch, uninstall | Setup test raporu |
 | Güncelleme | Versiyon geçişi, kullanıcı verisini koruma | Upgrade/rollback testi |
 
@@ -403,7 +422,7 @@ README: ürün nedir, neden Codex üstünde, özellikler, gerçek ekran görünt
 
 ## 12. Yetkilendirme ve yürütme çerçevesi
 
-Kullanıcının en güncel talebi: Sprint 02'den itibaren **rutin** planlama, kodlama, test, yerel commit, doğrulama, paketleme ve kullanıcı tarafından açıkça istenmiş **nihai Private GitHub depo/Release** işlerini ara onay beklemeden yürütmek. Bu, ilk sprint kapısı kuralını değiştirir.
+Latest user decision: continue technical work autonomously, batch commits at final delivery, and publish sanitized source publicly.
 
 Uygulama yine de:
 
@@ -451,11 +470,11 @@ Belgelerin mevcut isim ve yollarını otomatik değiştirme; bunları yalnız **
 
 1. [x] Inspected the `E:\Kardo` workspace, `AGENTS.md`, `docs/progress.md`, sprint tasks, and Sprint 01/02-04 evidence. Did not rerun the successful GUI lifecycle test.
 2. [x] Compared the canonical local sprint order with this document. Local Sprint 02 is Security/Authorization, while this plan proposes GUI for Sprint 02. Per the plan's own precedence rule, keep canonical `tasks/SPRINT-NN.md` order; track the GUI shell as open work.
-3. [x] Created branch `work/sprint-05-omniroute` and local checkpoint `990d05a`. Reviewed the 81-file staged set; scanned 569 included text files with local secret-pattern checks. The only match was the synthetic test credential in `apps/backend/tests/test_omniroute.py`; no value was logged by the scanner.
-4. [ ] The GUI and central Settings shell are not yet verified with real backend integration. Schedule this in the appropriate dependency-ordered sprint; do not count a static mock as done.
-5. [~] Added a read-only loopback OmniRoute API contract and catalog/profile validation (`docs/omniroute-integration.md`). Multi-account/quota schema, secure credential store, and desktop Configuration Manager integration remain open.
-6. [~] Sprint 02-04 DoD and test results are recorded in task documents and `docs/progress.md`. Sprint 05 evidence and open gates are recorded; HANDOFF is still open.
-7. [ ] Clean Windows Setup test, SHA-256, Private repository, and Release remain final-stage work.
+3. [x] Existing branch `work/sprint-05-omniroute` and checkpoint commits `990d05a` / `449c277` preserve earlier work. Per the user's latest instruction, defer all further commits and batch them at final delivery; do not rewrite these existing checkpoints.
+4. [~] Added and visually inspected the OmniRoute panel, wired through Tauri to the authenticated local backend. Real dev GUI smoke opened with backend Connected and closed naturally with exit 0; React production build passes. The broader GUI shell remains open.
+5. [~] Added the loopback OmniRoute client, DPAPI credential flow, authenticated desktop/backend proxy, catalog and profile editing/resolution (`docs/omniroute-integration.md`). Multi-account/quota schema, provider management, and live credential/catalog validation remain open.
+6. [x] Sprint 02-04 DoD/test records are in their task documents and `docs/progress.md`. Current decisions, verification results, and next steps are recorded in `docs/handoff.md`.
+7. [ ] Clean Windows Setup test, SHA-256, public source repository after scrub, and Release remain final-stage work.
 ---
 
 ## 15. Nihai kabul şartları — proje ne zaman bitti sayılacak?
@@ -470,8 +489,8 @@ Belgelerin mevcut isim ve yollarını otomatik değiştirme; bunları yalnız **
 - [ ] Hafıza, Docker, Git/GitHub ve backup/restore kabul testleri geçer.
 - [ ] İlk kurulum, güncelleme ve kaldırma gerçek Windows'ta test edilir.
 - [ ] `Kardo-Setup-x64.exe` gerçekten vardır; hash ve boyut doğrulanmıştır.
-- [ ] `Kardo` GitHub deposu **Private** ve kaynak/README/güncel belgeler içermektedir.
-- [ ] Setup paketi Private GitHub Release'de yayımlanır ve hash eşleşir.
+- [ ] Public Kardo source repository contains current source/docs and passes secret/privacy review.
+- [ ] Tested unsigned setup package is published with unsigned status and matching hash.
 - [ ] Gizli bilgi sızıntısı, kanıtsız PASS veya gizlenmiş BLOCKED yoktur.
 
 **Son ürün tanımı:** KARDO, Codex tabanlı tek merkezli otonom yazılım mühendisliği masaüstü platformudur. Tamamlanma kanıtı yalnız “kod yazıldı” değil; **çalışan ürün + doğrulanmış kurulum paketi + özel GitHub kod deposu ve Release** üçlüsüdür.
@@ -486,7 +505,73 @@ This section tracks the section 14 actions against local evidence; historical su
 - Sprint 02: `tasks/SPRINT-02.md` and `docs/progress.md` record COMPLETED; 16 backend tests reported.
 - Sprint 03: `tasks/SPRINT-03.md` and `docs/progress.md` record COMPLETED; 22 backend tests reported.
 - Sprint 04: protocol/session foundations COMPLETED; 25 tests reported. Authenticated live model turn NOT TESTED.
-- Sprint 05: IN_PROGRESS. Added loopback-only health/catalog client and profile selection. Six targeted tests passed; full backend suite: 31 passed, 0 failed, 0 skipped. Local OmniRoute health reported 3.8.53; catalog returned 401. Existing global encryption-key warning was not changed. Live model catalog/route and process-ownership management remain open.
+- Sprint 05: IN_PROGRESS. Added loopback health/catalog client, DPAPI-protected user credential storage, authenticated API and Tauri commands, and profile editing/resolution from verified catalog metadata. Full backend suite: 35 passed, 0 failed, 0 skipped; React/Vite build PASS; `cargo check --locked` PASS; Tauri dev GUI smoke PASS (backend connected, healthy local OmniRoute, natural close, runner exit 0). `cargo fmt --check` NOT RUN successfully because rustfmt is not installed. The live catalog returned 401 before a user credential was configured; no inference call was made. Multi-account/quota handling and owned-process lifecycle remain open.
 - Plan conflict: this document suggests GUI as Sprint 02; canonical local Sprint 02 is security. Follow `AGENTS.md` and the local dependency order. GUI work remains open.
-- Git checkpoint: branch `work/sprint-05-omniroute`, commit `990d05a`; no remote was configured or contacted.
-- No paid model call, global OmniRoute change, system policy change, Git commit/push, Setup build, or GitHub publication was performed.
+- Git: branch `work/sprint-05-omniroute`; existing local checkpoint commits `990d05a` and `449c277`. Further changes remain uncommitted until the final batch, per user instruction. No remote was contacted.
+- No paid model call, global OmniRoute change, system policy change, intermediate commit after the final-batch instruction, Setup build, or GitHub publication was performed.
+
+## 17. Sprint 14 execution - 2026-11-16
+
+- Sprint 14 completed for the read-only desktop management interface. Added task detail/event-log and orchestration status views, executor/consultant role descriptions, fail-closed approval status, and view settings.
+- Locale persistence was moved from WebView localStorage to an authenticated, validated `app_settings` SQLite endpoint using existing schema. In a real Tauri dev window, Turkish selection remained Turkish after app restart; preference was then restored to English.
+- Checks: `npm run build` PASS; `cargo check --locked` PASS; project `.venv` backend full suite **83 passed, 0 failures**. An initial system-Python invocation failed to import test modules because global Python lacked `httpx`; it was not used for the passing result.
+- Tauri window showed backend schema 11, OmniRoute healthy, Ollama healthy; accessibility tree exposed management navigation/panels. No task was created and no model inference was made.
+- Not tested: real task log rendering with a persisted task, UI API-error rendering, keyboard-only operation, narrow-window layout, and interactive approval grants. Approval requests continue to fail closed; no desktop control grants execution.
+- Sprint 15 is next by declared dependencies. Commits remain deferred for the final batch; no push or GitHub publication.
+
+## 18. Sprint 15 integration research - 2026-11-16 (deferred; sprint not started)
+
+- Official Google documentation identifies the supported integration as Gemini Notebook API (NotebookLM naming is transitioning). It is Early Access Public Preview; only personal Google Accounts are supported during preview. API keys are not accepted; OAuth is required. Read-only and read/write scopes are distinct.
+- Official OAuth setup requires a user-selected Google Cloud project, API enablement, consent screen, and Desktop OAuth client. Google's OAuth guidance says clients cannot be created programmatically and desktop apps should use PKCE and an external system browser. The flow also requires a prior Gemini Notebook sign-in.
+- No user credential, `gcloud` ADC login, global credential/config change, API enablement, browser OAuth, or remote API call was performed. No client code was written without a user-owned OAuth project/client configuration.
+- Sprint 15 remains NOT STARTED because Sprint 13 and 14 are not closed. Live API/auth behavior is NOT TESTED. When eligible, its optional connector will need user-owned project/client setup. See `tasks/SPRINT-15.md`.
+
+## 19. Sprint advancement gate (2026-11-16)
+
+A later sprint must not start or be marked complete to absorb unresolved acceptance work from an earlier sprint. If any required criterion is missing, failed, unknown, or unverified, keep or reopen the sprint that owns it, complete the gap, run only the affected verification, and update its task, progress, plan, and handoff records before advancing. Record truly excluded scope or external prerequisites explicitly with the owner and dependent-sprint impact; never silently count them as complete.
+
+Historical audit entry: task files `tasks/SPRINT-00.md` through `tasks/SPRINT-14.md` recorded their defined acceptance as complete; this was a document audit, not a fresh rerun of all historical checks. Its Sprint 16B state is superseded by the 2026-11-17 current audit below. Broader product limitations remain: authenticated live Codex execution/approval, live Mem0 or real user-vault use, elapsed real maintenance intervals, WSL workload availability, and Sprint 14's deliberately absent approval-grant UI.
+
+
+## 2026-11-17 distribution decision (user-approved)
+
+- The user authorizes publishing KARDO source publicly, provided API keys, tokens, credentials, and other important/private operational data are excluded. This supersedes private-only wording for the final source publication; retain the existing private GitHub repository until a sanitized public snapshot is ready.
+- Do not expose the current local Git history or operational logs without auditing them. The existing GitHub `serhankoral/kardo` repository is private and empty; the local working tree has uncommitted work and no remote. No visibility change, commit, or push has occurred. Keep commits batched for final delivery.
+- Superseded signing exploration: the user later explicitly deferred signing/certification and requested an unsigned EXE test first. Do not pursue MSIX/Store enrollment or signing in the active sprint.
+- The earlier machine check predates the unsigned NSIS packaging work below and is not current packaging evidence.
+- Sprint 16A is IN_PROGRESS on the unsigned Windows build path; Sprint 17 is BLOCKED until 16A acceptance evidence passes.
+
+
+## 2026-11-17 signing decision update
+
+- User explicitly deferred code signing/certification. First create and test an unsigned Windows installer; reconsider signing only if a real Windows security warning or block prevents the intended installation/distribution.
+- Do not disable, bypass, or weaken SmartScreen, Smart App Control, Defender, or organizational policy. Record the actual default Windows behavior, including whether the user can proceed or the OS blocks execution.
+- Microsoft Store/MSIX signing is no longer the active path; it remains a future option only if the unsigned Windows test demonstrates a concrete problem.
+- Sprint 16A remains IN_PROGRESS for reproducible Windows build work without signing. Sprint 17 remains BLOCKED until 16A is accepted. No certificate, Store enrollment, or signed package work is authorized by this decision.
+
+## Current plan gate audit - 2026-11-17
+
+- Sprint 16B: IN_PROGRESS (reopened per latest user direction; prior evidence retained). Sprint 16A: IN_PROGRESS. Sprint 17: BLOCKED. Do not advance while any prerequisite criterion is UNKNOWN.
+- Local frozen backend smoke, `cargo check --locked`, Tauri NSIS build, unsigned installer install/launch/natural shutdown/uninstall: PASS; exact evidence is in `tasks/SPRINT-16A-WINDOWS-BUILD-RUNNER.md` and `docs/progress.md`.
+- Unsigned installer: `dist/Kardo-Setup-x64.exe`, 19,224,611 bytes, SHA-256 `FA56C1541A106EFC868889C81D62C1A62064D9BA6FAD232F3CC850400D556A57`, Authenticode `NotSigned`.
+- Local source/artifact manifest now records a code-input tree hash, build recipe hashes, tool/lock versions, artifact hashes, and dirty-worktree status. Hosted CI has not run because commits remain deferred to the final batch; CI reproducibility is UNKNOWN.
+- Real GUI/backend natural exit codes are 0 and no observed descendant remains. The app-specific data directory was newly created by this test, but a separate Windows user profile was not used. Browser-downloaded SmartScreen/Smart App Control behavior remains UNKNOWN.
+- No code signing/certification, security-policy change, commit, push, or publication was performed.
+- Workflow copy-integrity check now compares the NSIS source and staged installer SHA-256; local check PASS and manifest record matches. YAML parsing is UNKNOWN because `actionlint`, `yamllint`, and a YAML parser are unavailable locally. Hosted CI remains UNKNOWN: repository has no remote and commits are intentionally deferred to the final batch.
+- A Codex global `legacy_notify` hook failure was diagnosed as a Windows command-line length failure when a large JSON notification payload is passed to the configured computer-use notification executable. It is outside KARDO source scope; global hooks/configuration were not changed. See the dated evidence in `docs/progress.md`.
+- SmartScreen/AppControl remains UNKNOWN. Required test environment: disposable Windows 11 VM snapshot with default policies and a browser-downloaded HTTPS artifact; observe and cancel on warning/block without bypassing or changing controls.
+
+## 2026-11-17 GitHub deletion and sprint gate update
+
+- `gh repo view serhankoral/kardo` returned “Could not resolve to a Repository”; the user reports deletion. Do not recreate the repository before final delivery. Local HEAD remains `449c2775e5e1be4d6780654ab638db169ec1d646`; there is no remote; 95 worktree status entries are preserved; no history rewrite, commit, or push.
+- Hosted CI/source-to-hosted artifact reproducibility is **BLOCKED**: the workflow must be pushed to a repository to run, while the final-batch commit/push policy is active. Creating an empty private repo without pushing a workflow would not produce CI evidence. Re-evaluate repository creation only at final delivery.
+- Sprint 16A remains IN_PROGRESS; hosted CI is BLOCKED and browser-downloaded SmartScreen/MOTW remains UNKNOWN. Sprint 16B remains IN_PROGRESS as directed; its existing task-specific evidence is retained and re-audited below. Sprint 17 remains BLOCKED.
+- New-session hook check: a separate ephemeral `codex exec` using the current config returned READY and exit 0. Its successful completion is evidence the new CLI process did not fail on the removed legacy notify hook; it does not change the old long-lived process state. Existing PID 4008 log entries still show `after_agent/legacy_notify` WinError 206 at 2026-11-17 13:47 UTC, after config removal at 13:38 UTC, proving that process retained the old loaded setting. Do not forcibly stop it. Other global hooks remain configured.
+## 2026-11-17 authorized Private deployment and source audit
+
+- User approved early creation and safe code transfer solely to unblock Hosted CI. `serhankoral/kardo` was recreated as **Private** and verified through GitHub CLI. `origin` is configured; no source has been pushed yet.
+- Local branch `main` was created from existing HEAD `449c2775e5e1be4d6780654ab638db169ec1d646`; the prior work branch and all 95 prior status entries were preserved. No reset or history rewrite.
+- Gitleaks 8.30.1 scanned all three reachable commits and the 622 Git-eligible working-tree files. Three historical matches are confined to mock/test redaction fixtures (including a short fake environment-key value and `approval.token` code reference); no real credentials were found. A token-shaped newly added fixture marker was replaced with `token=example-placeholder`; staged-diff scan then reported zero findings. `.gitignore` excludes `.tools`, build output, `dist`, credentials, logs and databases.
+- Root README was corrected from stale Sprint 00 wording to describe current implemented foundations, open sprint status, unsigned local installer, no release, and build/security limitations.
+- Targeted backend suites after test-fixture/schema updates: `test_ai_orchestrator.py` **14/14 PASS**; `test_codex_adapter.py` **6/6 PASS**. These changes do not alter production code.
+- Next: commit the audited source on `main`, push to the verified Private origin, confirm remote SHA/visibility, and run the Windows unsigned workflow. Do not create a stable Release. SmartScreen/MOTW remains UNKNOWN pending safe isolated Windows VM evidence.

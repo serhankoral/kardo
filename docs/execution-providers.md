@@ -1,0 +1,9 @@
+# Execution providers
+
+The authenticated local API exposes provider capability discovery and policy selection. Windows is the baseline. `auto` uses Windows unless isolation is required; an isolation requirement selects Docker and fails closed when its daemon is unavailable. Explicit Docker/WSL selection never falls back to Windows. WSL is not considered a container-equivalent isolation boundary.
+
+Capability discovery performs only bounded read-only checks (`docker version` and `wsl --list --quiet`). It does not install software, start services, or pull images. `DockerExecutionRunner` starts a pinned image with `--pull=never`, no network, read-only container root, dropped capabilities, no-new-privileges, resource caps, and a single writable workspace bind mount. It requires a single-use authorization scoped to the canonical workspace, image, timeout, and exact command. Timeout/cancel stops only the container ID written to that invocation's private cidfile, then terminates the Docker client if needed. stdout/stderr are continuously drained and capped to 64 KiB each.
+
+Current host evidence (2026-11-16): Docker CLI/daemon 29.9.2 are available; the pre-existing pinned `mcr.microsoft.com/playwright:v1.55.0-noble` image is available locally. WSL lists only `docker-desktop`, which is excluded as a user workload distribution. A real approved container invocation returned `KARDO_S13_CONTAINER_OK` with exit code 0. A 2-second timeout stopped a deliberately long-running container; the running-container ID set was unchanged before and after. No image was pulled or software installed. The host has no user WSL distribution, so WSL workload execution remains unavailable.
+
+The runner is a backend service primitive, not a desktop execution/approval UI. The desktop remains fail-closed and does not issue container approvals until the separately scoped user-facing approval workflow is implemented.

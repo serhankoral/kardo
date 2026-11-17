@@ -278,12 +278,19 @@ class RedactionTests(unittest.TestCase):
         self.assertNotIn("gho_1234567890abcdef", redacted)
         self.assertNotIn("sk-live-secret-123456", redacted)
         structured = redact_mapping(
-            {"api_key": "never-print", "message": "token=another-secret-value", "nested": {"password": "p"}}
+            {
+                "api_key": "never-print", "message": "token=another-secret-value",
+                "nested": {"password": "p"},
+                "usage": {"input_tokens": 42, "output_tokens": 7, "access_token": "private"},
+            }
         )
         serialized = json.dumps(structured)
         self.assertNotIn("never-print", serialized)
         self.assertNotIn("another-secret-value", serialized)
         self.assertNotIn('"p"', serialized)
+        self.assertEqual(structured["usage"], {
+            "input_tokens": 42, "output_tokens": 7, "access_token": "[REDACTED]",
+        })
 
 
 class RequestBoundaryTests(unittest.TestCase):

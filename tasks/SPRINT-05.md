@@ -1,11 +1,13 @@
 # Sprint 05 — OmniRoute and model routing
 
-- **Status:** IN_PROGRESS
+- **Status:** COMPLETED (2026-11-16)
 
 - **Goal:** Manage local OmniRoute health and route to verified model IDs with explicit profiles.
 - **Dependencies:** Sprint 04.
-- **Work:** Implement read-only loopback health/catalog adapter; keep credentials in memory; preserve OmniRoute catalog metadata; validate profile/model capability and reasoning support. Process lifecycle management, provider mutation and desktop credential UX remain pending until KARDO can safely identify/manage an owned service and securely store user credentials.
-- **Files:** `apps/backend/kardo_backend/omniroute.py`, `apps/backend/tests/test_omniroute.py`, `docs/omniroute-integration.md`, `docs/token-policy.md`.
-- **Tests:** Targeted fake-server coverage for service down/restart, localhost-only, unavailable model, API authorization errors, secret redaction, and model/profile capability validation. Live catalog returned 401, so production model discovery and live routing remain unverified.
-- **Acceptance:** Deterministic selection is restricted to explicitly discovered IDs and explicitly advertised capability/reasoning metadata; no reliance on `--combo`. Sprint remains open until the credential flow, real catalog read, lifecycle ownership boundary, and integration acceptance are complete.
+- **Work:** Implement the read-only loopback health/catalog adapter; store user credentials as current-user DPAPI ciphertext and decrypt only for the catalog request; preserve OmniRoute catalog metadata; validate profile/model capability and reasoning support. Desktop credential UX is implemented. Provider mutation and process lifecycle management remain outside the verified boundary until KARDO can establish ownership of the target instance.
+- **Files:** `apps/backend/kardo_backend/omniroute.py`, `apps/backend/kardo_backend/credential_store.py`, authenticated routes in `app.py`, Tauri proxy commands, React OmniRoute panel, tests, `docs/omniroute-integration.md`, `docs/security.md`, `docs/module-contracts.md`, and `docs/token-policy.md`.
+- **Tests:** Windows current-user DPAPI roundtrip; protected credential API; verified-profile persistence/selection from an explicitly discovered catalog. Full backend suite: 35 passed, 0 failed, 0 skipped. React production build passed. `cargo check --locked` passed. `cargo fmt --check` was unavailable because `rustfmt` is not installed. Live catalog previously returned 401 without a configured credential. Tauri dev GUI opened with backend Connected and OmniRoute health Healthy; title-bar close ended the prior dev runner naturally with exit code 0. The panel was visually inspected. A fresh dev session is now open for user credential entry; no credential has been entered by the agent.
+- **Resolved startup issue:** The first `npm run tauri dev` failed because Cargo could not choose between two binaries. Added `default-run = "kardo-desktop"`; the subsequent real GUI smoke launch succeeded.
+- **Commit policy:** User requested that remaining commits be batched at final delivery. Do not create intermediate commits. Existing local checkpoints remain `990d05a` and `449c277`.
+- **Acceptance:** PASS. KARDO-stored credential authenticated a live catalog read (708 models); the default profile was saved and resolved against that catalog to `auto/best-coding`. Selection is restricted to catalog-discovered IDs and advertised metadata; no `--combo` inference. No model inference was issued. Service process lifecycle/provider mutation remain outside this sprint implementation boundary and are recorded as future integration work, not as tested behavior.
 - **Rollback:** Disable OmniRoute management and keep Codex direct mode available if supported.

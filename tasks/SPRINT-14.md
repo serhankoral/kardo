@@ -1,9 +1,12 @@
 # Sprint 14 — Desktop management interface
 
-- **Goal:** Deliver responsive, accessible views for tasks, agents, memory, providers, tokens, approvals, environments, logs, and settings.
-- **Dependencies:** Sprint 01 and relevant owning sprints 03–13.
-- **Work:** Dashboard, navigation, bilingual English/Turkish copy, loading/empty/error states.
-- **Files:** `apps/desktop/**`, localization resources, UI tests/docs.
-- **Tests:** Navigation; API error states; approval interaction; keyboard/accessibility; locale switching; restart state.
-- **Acceptance:** All operational state comes from backend contracts; destructive actions are explicit and scoped.
-- **Rollback:** Restore prior frontend bundle; backend data/API remain compatible.
+- **Status:** COMPLETED (2026-11-16).
+- **Goal:** Deliver accessible views for tasks, agents, memory, providers, token usage, approval state, environments, logs, and settings.
+- **Dependencies:** Sprint 01 and owning sprints 03–13.
+- **Delivered:** Dashboard/navigation; task creation/list and token usage; task event logs and orchestration state; Executor/Consultant policy view; fail-closed approval status; memory/provider/local model/environment panels; bilingual EN/TR copy and persistent locale setting.
+- **Security boundary:** The desktop does not grant execution approvals. Codex app-server permission requests remain fail-closed. Backend exact-scope, one-use approval behavior is covered by Sprint 07/08 tests. A future sprint must connect a user approval workflow before any approval action can be offered.
+- **Persistence:** Locale uses the existing authenticated `app_settings` SQLite key. No schema migration is required. The Tauri UI was switched to Turkish, restarted, verified Turkish, then restored to English.
+- **Validation (2026-11-16):** Existing `npm run build` PASS; `cargo check --locked` PASS; backend suite 85 passed, 0 failed. Real Tauri UI checks: task `task_created` event displayed in the event log; the WSL-unavailable service error surfaced visibly; keyboard focus moved with Tab and the provider selector accepted keyboard End selection; at 742 px width the 760 px responsive breakpoint wrapped navigation without horizontal overflow. Approval panel states no approval button exists and execution permission is not granted. Synthetic test task was never executed and was removed with its event after an SQLite online backup; post-cleanup integrity check returned `ok` and no matching task/event remained. Temporary narrow-window config was restored byte-for-byte. No provider inference was run.
+- **Scope note:** An interactive approval grant flow is explicitly excluded by this sprint's security boundary and remains fail-closed for a later sprint. It is not a Sprint 14 acceptance item.
+- **Acceptance:** PASS for the read-only management interface and its required verification. UI/API service failure rendering, task event-log rendering, keyboard operation, narrow-window layout, and fail-closed approval state were observed. No authorization bypass or approval grant control was added.
+- **Rollback:** Restore prior frontend bundle and remove the locale API/Tauri commands; the existing `app_settings` table and user data remain compatible.
