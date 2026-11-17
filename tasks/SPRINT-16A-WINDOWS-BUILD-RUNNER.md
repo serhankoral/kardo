@@ -85,3 +85,11 @@
 - Run 44107926309 passed checkout, Node 26.13.1, Python 3.12.10, and backend dependency installation; backend suite ran 120 tests and failed exactly 2 `WorkspaceBoundaryTests` assertions. Remaining steps were skipped.
 - Root cause: `WorkspaceBoundary.__post_init__` canonicalizes its root with `Path.resolve(strict=True)`; Windows hosted runner returns `C:\Users\runneradmin\...`, while the original tempfile path used the short alias `C:\Users\RUNNER~1\...`. Security containment passed; only test expectations compared canonical output to the noncanonical input path.
 - Updated the two test expectations to use `boundary.root`, the canonical root under test. No production code changed. Local `test_security.py`: **11/11 PASS**. The corrected hosted suite still requires a new CI run.
+## Hosted CI run 3 update - 2026-11-17
+
+- Run 44108834610 on `main` (`915b7e8bf4ba74e471abb98e9a9c75d500094dc8`) passed checkout/tool setup, all 120 backend tests, frozen backend smoke, frontend build, Rust check, NSIS installer creation, and the installer hash/AuthentiCode `NotSigned` check.
+- Manifest generation failed when Python's `powershell.exe` status query returned exit 1; the artifact upload was skipped. The exact child-process diagnostic is not known because stderr was captured but not surfaced.
+- Focused correction moves Authenticode collection into the workflow's existing `pwsh` step and passes a strict JSON status record for installer/desktop/backend to the manifest script. Every status is still required to equal `NotSigned`; missing/extra fields fail closed. Local run against existing binaries generated a manifest and verified all three statuses as `NotSigned`; no installer rebuild.
+- Hosted acceptance remains **FAIL for run 3** pending the next run and downloaded artifact/manifest source+hash verification. The installer from run 3 was not uploaded.
+- SmartScreen/MOTW remains **UNKNOWN**: no isolated Windows 11 VM/browser download was available. No policy change or bypass.
+- Sprint 16A stays **IN_PROGRESS**; Sprint 17 stays **BLOCKED**.

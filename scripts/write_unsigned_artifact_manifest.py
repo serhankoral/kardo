@@ -16,6 +16,7 @@ ARTIFACTS = {
     "desktop": ROOT / "apps" / "desktop" / "src-tauri" / "target" / "release" / "kardo-desktop.exe",
     "backend": ROOT / "apps" / "desktop" / "src-tauri" / "target" / "release" / "kardo-backend.exe",
 }
+SIGNATURE_STATUS = ROOT / "dist" / "authenticode-status.json"
 SOURCE_PATHS = (
     "apps/backend",
     "apps/desktop",
@@ -73,30 +74,30 @@ def git_value(*arguments: str) -> str:
     return result.stdout.strip()
 
 
-def authenticode_status(path: Path) -> str:
-    relative = path.relative_to(ROOT).as_posix()
-    command = f"(Get-AuthenticodeSignature -LiteralPath '{relative}').Status.ToString()"
-    result = subprocess.run(
-        ["powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", command],
-        cwd=ROOT,
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    return result.stdout.strip()
+def authenticode_statuses() -> dict[str, str]:
+    try:
+        statuses = json.loads(SIGNATURE_STATUS.read_text(encoding="utf-8-sig"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise SystemExit(f"Cannot read CI Authenticode status record: {error}") from error
+    if not isinstance(statuses, dict) or set(statuses) != set(ARTIFACTS):
+        raise SystemExit("CI Authenticode status record does not cover the expected artifacts.")
+    if any(not isinstance(value, str) for value in statuses.values()):
+        raise SystemExit("CI Authenticode status record contains an invalid status value.")
+    return statuses
 
 
 def main() -> int:
     if sys.platform != "win32":
         raise SystemExit("Artifact manifest generation is supported on Windows only.")
-    missing = [str(path.relative_to(ROOT)) for path in (*ARTIFACTS.values(), *(ROOT / name for name in LOCKFILES)) if not path.is_file()]
+    required = (*ARTIFACTS.values(), SIGNATURE_STATUS, *(ROOT / name for name in LOCKFILES))
+    missing = [str(path.relative_to(ROOT)) for path in required if not path.is_file()]
     if missing:
         raise SystemExit(f"Required build output/input is missing: {', '.join(missing)}")
 
     files = source_files()
     if not files:
         raise SystemExit("No source files were found for the build snapshot.")
-    signatures = {name: authenticode_status(path) for name, path in ARTIFACTS.items()}
+    signatures = authenticode_statuses()
     unexpected = {name: status for name, status in signatures.items() if status != "NotSigned"}
     if unexpected:
         raise SystemExit(f"This manifest is for unsigned artifacts only; found: {unexpected}")

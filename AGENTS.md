@@ -45,3 +45,9 @@
 - The user explicitly authorized early creation of `serhankoral/kardo` as Private, safe initial source transfer, scoped commits/pushes, and any follow-up commits required for Hosted CI. The repository has now been created Private. Do not treat this authorization as permission to publish a stable release or change visibility.
 - Preserve all existing history and worktree changes; no reset, rewrite, or force-push. Push only the audited `main` branch and only after staged secret review.
 - Hosted CI has not passed until the actual GitHub Actions run completes. If a correction is needed, make the smallest change, add a regular commit, push, and rerun only the necessary workflow.
+
+## Hosted CI manifest correction - 2026-11-17
+
+- Run `44108834610` completed the backend suite, frozen backend smoke, frontend build, Rust check, NSIS package, and installer hash/signature check, but failed while the Python manifest script invoked `powershell.exe` to query Authenticode. The artifact upload was skipped.
+- The manifest now consumes a strict three-artifact Authenticode status JSON produced by the workflow's existing `pwsh` step. Missing/extra keys or non-string statuses fail closed; the manifest still requires every status to equal `NotSigned`.
+- Before a correction commit/push, run the local manifest path against the existing three binaries and inspect staged content for secrets. Then trigger a new hosted workflow. Keep 16A open until the hosted artifact and manifest are downloaded and their hashes/source identity are verified; SmartScreen/MOTW remains UNKNOWN without the isolated VM test.

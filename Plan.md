@@ -581,3 +581,8 @@ First run 44107414091 failed only at Python setup because `3.12.14` is absent fr
 ## Hosted CI portability correction - 2026-11-17
 
 Second hosted run 44107926309 reached backend tests after all setup passed, then found 2 test-only failures: expected Windows tempfile paths retained an 8.3 alias while `WorkspaceBoundary` correctly returned a canonical path. The two expectations now use the boundary's canonical root. Local `test_security.py` passed 11/11. Re-run Hosted CI before accepting; no production path-security behavior was weakened.
+## Hosted CI manifest correction - 2026-11-17
+
+- Run `44108834610` built the installer and passed signature/hash recording, but failed in manifest generation when the Python script called `powershell.exe`; artifact upload was skipped. Backend 120 tests, frozen backend smoke, frontend build, and Rust check passed.
+- Manifest generation now reads a strict three-artifact Authenticode status record created by the existing `pwsh` workflow step; malformed/incomplete status data fails closed. Local execution against the existing binaries passed and reported all three as `NotSigned`.
+- Next: stage-review and secret-scan the focused fix, commit/push under the user's explicit CI authorization, then inspect the next hosted run and verify its downloaded artifact against the manifest. Sprint 16A remains IN_PROGRESS until hosted integrity evidence and isolated Windows 11 SmartScreen/MOTW evidence exist; Sprint 16B remains IN_PROGRESS; Sprint 17 remains BLOCKED.

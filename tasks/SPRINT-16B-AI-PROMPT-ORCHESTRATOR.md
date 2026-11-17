@@ -317,3 +317,6 @@ Sprint 16B remains **IN_PROGRESS** per current user direction pending explicit c
 - `OmniRouteCompletion` gained required estimate metadata fields. Updated three test fixture constructors to pass explicit `None` where that fixture has no estimate, and updated planner usage assertions to expect `UNKNOWN` for absent estimate/basis/schedule.
 - Targeted validation: `test_ai_orchestrator.py` **14/14 PASS**, `test_codex_adapter.py` **6/6 PASS**. Earlier failures before the assertion updates are recorded in `docs/progress.md`.
 - The usage reconciliation still keeps provider-reported monetary cost separate from the GPT-6 Luna comparison estimate; actual provider billing and generic semantic correctness without a declared expected result remain UNKNOWN. Keep Sprint 16B IN_PROGRESS pending all mandatory acceptance review.
+## Status after authorized CI bootstrap - 2026-11-17
+
+No Sprint 16B implementation or acceptance rerun was needed for the GitHub CI bootstrap. Retain the preceding evidence: executor lifecycle, cancellation/process cleanup, declared-result bytes/hash, live GUI workflow, and local OmniRoute usage reconciliation. Keep actual provider billing and unasserted generic task semantics UNKNOWN; Sprint 16B remains IN_PROGRESS and Sprint 17 BLOCKED. CI run 44108834610 is outside Sprint 16B's technical implementation and did not change its evidence.

@@ -78,6 +78,17 @@ jobs:
           if ($sourceHash -ne $installerHash) { throw 'Staged installer hash does not match the Tauri build output.' }
           $signature = Get-AuthenticodeSignature -LiteralPath $installer
           if ($signature.Status -ne 'NotSigned') { throw "Expected an unsigned artifact; Authenticode status was $($signature.Status)." }
+          $statuses = [ordered]@{ installer = $signature.Status.ToString() }
+          $executables = @{
+            desktop = 'apps/desktop/src-tauri/target/release/kardo-desktop.exe'
+            backend = 'apps/desktop/src-tauri/target/release/kardo-backend.exe'
+          }
+          foreach ($name in $executables.Keys) {
+            $result = Get-AuthenticodeSignature -LiteralPath $executables[$name]
+            if ($result.Status -ne 'NotSigned') { throw "Expected unsigned $name executable; Authenticode status was $($result.Status)." }
+            $statuses[$name] = $result.Status.ToString()
+          }
+          $statuses | ConvertTo-Json | Set-Content -LiteralPath 'dist/authenticode-status.json' -Encoding utf8
           $installerHash
 
       - name: Write source and artifact manifest

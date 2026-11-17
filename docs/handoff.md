@@ -303,3 +303,10 @@ Initial hosted run 44107414091 failed at `Set up Python` with “3.12.14 ... not
 ## Hosted CI Windows path-test correction - 2026-11-17
 
 Run 44107926309 passed Windows toolchain setup and dependency install, then failed 2/120 backend tests. The failures compared `WorkspaceBoundary.resolve()` canonical output to the input temporary path's short alias; production containment still rejected traversal/symlink escapes. Updated only test expectations to use `boundary.root`; local security suite 11/11 passed. Commit/push this test-only correction and verify the next hosted run.
+## HANDOFF - Hosted CI manifest failure (2026-11-17)
+
+Current repo: `https://github.com/serhankoral/kardo` is Private; `main` at `915b7e8bf4ba74e471abb98e9a9c75d500094dc8` matches origin before the current uncommitted manifest fix. User has authorized focused CI commits/pushes. Preserve history; no force-push or stable Release.
+
+Run 44108834610 passed 120 backend tests, frozen backend smoke, frontend build, Rust check, NSIS build, and installer unsigned/hash recording. It failed at `Write source and artifact manifest` because `powershell.exe` invocation returned 1; artifact upload skipped. Exact PowerShell stderr was captured by Python and not surfaced, so do not claim a more specific root cause. Local validation with existing artifacts succeeded after moving signature collection into the workflow's pwsh step; the manifest now consumes a strict three-key JSON status record and fails closed.
+
+Next: review staged diff and secret scan; run workflow-specific static validation if the tool is available, commit/push only the focused fix, watch next Actions run, download the artifact to temp and compare installer SHA-256/size with its manifest and exact source SHA. Do not rebuild locally or create a Release. Sprint 16A remains IN_PROGRESS: hosted artifact proof pending and SmartScreen/MOTW UNKNOWN without isolated Win11 VM. Sprint 16B remains IN_PROGRESS; preserve its prior PASS evidence and UNKNOWN actual billing/generic semantics. Sprint 17 BLOCKED.
