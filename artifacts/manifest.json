@@ -1,0 +1,13 @@
+{
+  "test_only": true,
+  "source_commit": "c273ed9cb07ea0fb52e17f511ce3f3c87f59f742",
+  "source_worktree_fingerprint_sha256": "0dde50a007954eecae6148d46615b3a1555a825b7d1323f2014bb5cfb2a04c3b",
+  "package_source_worktree_was_dirty": true,
+  "installer": {
+    "name": "Kardo-test-0.1.1-jsonl.exe",
+    "version": "0.1.1-test-only",
+    "size_bytes": 19238742,
+    "sha256": "F844CCF38C2325BF081D7233DF3B764997736A4D9DA674FA03A8F8554E184E42",
+    "authenticode": "NotSigned"
+  }
+}

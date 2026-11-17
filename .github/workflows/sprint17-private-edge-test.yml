@@ -1,0 +1,39 @@
+name: Sprint 17 private Edge test artifact
+
+on:
+  push:
+    branches:
+      - codex/sprint17-private-edge-test
+
+permissions:
+  contents: read
+
+jobs:
+  verify-and-upload:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out temporary test branch
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - name: Verify test installer identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          file='artifacts/Kardo-test-0.1.1-jsonl.exe'
+          test "$(stat -c '%s' "$file")" = '19238742'
+          printf '%s  %s\n' 'F844CCF38C2325BF081D7233DF3B764997736A4D9DA674FA03A8F8554E184E42' "$file" | sha256sum --check --status
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          m = json.loads(Path('artifacts/manifest.json').read_text())
+          assert m['source_commit'] == 'c273ed9cb07ea0fb52e17f511ce3f3c87f59f742'
+          assert m['installer']['sha256'] == 'F844CCF38C2325BF081D7233DF3B764997736A4D9DA674FA03A8F8554E184E42'
+          assert m['installer']['size_bytes'] == 19238742
+          PY
+      - name: Upload private workflow artifact
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: kardo-sprint17-test-installer-c273ed9
+          path: artifacts/Kardo-test-0.1.1-jsonl.exe
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
