@@ -1,0 +1,6 @@
+launch_utc=2026-11-17T21:02:33.4284560Z
+image=C:\Users\WDAGUtilityAccount\Downloads\Kardo-test-Edge-Extracted\Kardo-test-0.1.1-jsonl.exe
+sha256=F844CCF38C2325BF081D7233DF3B764997736A4D9DA674FA03A8F8554E184E42
+shell_launch_returned=false error=This command cannot be run due to the error: İşlem kullanıcı tarafından iptal edildi.
+installer_process_status=unavailable error=You cannot call a method on a null-valued expression.
+screenshot=installer-security-launch.png captured=true

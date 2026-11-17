@@ -1,0 +1,72 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "application",
+      "name": "kardo-frozen-backend-runtime",
+      "version": "3.12.14",
+      "bom-ref": "pkg:generic/kardo-frozen-backend-runtime@3.12.14"
+    },
+    "properties": [
+      {
+        "name": "kardo:runtime-evidence",
+        "value": "Frozen with the locked PyInstaller build tool; CPython DLL is present in the selected build interpreter. Exact extracted sidecar DLL byte comparison is not asserted."
+      },
+      {
+        "name": "kardo:external-runtime",
+        "value": "WebView2 is supplied by Windows and is not bundled by the Tauri resource configuration."
+      },
+      {
+        "name": "kardo:reproducible-input-sha256",
+        "value": "83145f6ae7d953abb24381a7201ce3fd449c9ebdb69e4a13fbca7350ed2a644d"
+      }
+    ]
+  },
+  "components": [
+    {
+      "type": "framework",
+      "name": "CPython runtime",
+      "version": "3.12.14",
+      "purl": "pkg:generic/cpython@3.12.14",
+      "licenses": [
+        {
+          "license": {
+            "name": "Python Software Foundation License Version 2"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "kardo:runtime-evidence",
+          "value": "Build interpreter base contains python312.dll; one-file sidecar was not bytewise extracted for version verification."
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "PyInstaller bootloader",
+      "version": "6.22.3",
+      "purl": "pkg:pypi/pyinstaller@6.22.3",
+      "licenses": [
+        {
+          "expression": "GPL-2.0-or-later WITH Bootloader-exception"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "website",
+          "url": "https://github.com/pyinstaller/pyinstaller/blob/develop/COPYING.txt"
+        }
+      ],
+      "properties": [
+        {
+          "name": "kardo:runtime-evidence",
+          "value": "Bootloader is embedded by the locked PyInstaller one-file build."
+        }
+      ]
+    }
+  ],
+  "serialNumber": "urn:uuid:e40a0327-b92f-5a73-b613-e0e43db72cc3"
+}

@@ -1,0 +1,23 @@
+﻿{
+    "version":  "0.1.1-test-only",
+    "source_commit":  "c273ed9cb07ea0fb52e17f511ce3f3c87f59f742",
+    "git_worktree_modified":  true,
+    "tracked_app_source_file_count":  92,
+    "tracked_app_source_worktree_sha256":  "0dde50a007954eecae6148d46615b3a1555a825b7d1323f2014bb5cfb2a04c3b",
+    "test_version_override_sha256":  "8CC39020578ED4B37CE40FFBEF6181D49819DF0E05FAE8D463830327D3AA5F23",
+    "installer":  {
+                      "name":  "Kardo-test-0.1.1-jsonl.exe",
+                      "size_bytes":  19238742,
+                      "sha256":  "F844CCF38C2325BF081D7233DF3B764997736A4D9DA674FA03A8F8554E184E42",
+                      "authenticode":  "NotSigned"
+                  },
+    "backend_sidecar_sha256":  "1E05741BD2FBD67042302AD271369155B70B43D15BC01E24976F7C588DB5316F",
+    "build":  {
+                  "rustc":  "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
+                  "cargo":  "cargo 1.99.1 (5f94df478 2026-08-27)",
+                  "node":  "v26.13.1",
+                  "npm":  "11.20.0",
+                  "python":  "Python 3.12.14",
+                  "pyinstaller":  "6.22.3"
+              }
+}

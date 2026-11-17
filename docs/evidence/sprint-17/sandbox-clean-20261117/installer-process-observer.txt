@@ -1,0 +1,22 @@
+observed_utc=2026-11-17T21:03:33.9667763Z
+pid=7088 parent=5872 name=msedgewebview2.exe title=msedgewebview2.exe creation=2026-11-17T20:18:15.1991210Z
+pid=5428 parent=7088 name=msedgewebview2.exe title=msedgewebview2.exe creation=2026-11-17T20:18:15.3042490Z
+pid=4732 parent=7088 name=msedgewebview2.exe title=msedgewebview2.exe creation=2026-11-17T20:18:16.5024510Z
+pid=3708 parent=7088 name=msedgewebview2.exe title=msedgewebview2.exe creation=2026-11-17T20:18:16.5049600Z
+pid=6324 parent=7088 name=msedgewebview2.exe title=msedgewebview2.exe creation=2026-11-17T20:18:16.7799930Z
+pid=6612 parent=7088 name=msedgewebview2.exe title=msedgewebview2.exe creation=2026-11-17T20:18:16.9331470Z
+pid=3612 parent=6072 name=msedge.exe title=msedge.exe creation=2026-11-17T20:36:57.4772190Z
+pid=7232 parent=3612 name=msedge.exe title=msedge.exe creation=2026-11-17T20:37:00.8400710Z
+pid=1252 parent=3612 name=msedge.exe title=msedge.exe creation=2026-11-17T20:37:02.2327560Z
+pid=3240 parent=3612 name=msedge.exe title=msedge.exe creation=2026-11-17T20:37:02.2347820Z
+pid=2420 parent=3612 name=msedge.exe title=msedge.exe creation=2026-11-17T20:37:02.3127430Z
+pid=7508 parent=3612 name=msedge.exe title=msedge.exe creation=2026-11-17T20:37:02.4006820Z
+pid=8732 parent=3612 name=msedge.exe title=msedge.exe creation=2026-11-17T20:38:01.8041960Z
+pid=7872 parent=3612 name=msedge.exe title=msedge.exe creation=2026-11-17T20:58:29.4175750Z
+pid=3088 parent=3612 name=msedge.exe title=msedge.exe creation=2026-11-17T20:58:31.9867680Z
+pid=7900 parent=3612 name=msedge.exe title=msedge.exe creation=2026-11-17T21:00:57.3644740Z
+pid=7568 parent=756 name=smartscreen.exe title=smartscreen.exe creation=2026-11-17T21:02:34.0778160Z
+gui pid=3612 name=msedge title=ci: publish private Sprint 17 test artifact · serhankoral/kardo@757aaca - Profil 1 - Microsoft​ Edge responding=True
+gui pid=5256 name=powershell title=Dosya Aç - Güvenlik Uyarısı responding=True
+gui pid=7568 name=smartscreen title= responding=True
+gui pid=9000 name=TextInputHost title=Windows Giriş Deneyimi responding=True

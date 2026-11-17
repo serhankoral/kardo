@@ -329,3 +329,68 @@ Run 44117365174 succeeded on `ceb9da5ee74409496439b9786f5132ee6ab282fb`. Its dow
 - Windows 11 Pro host has virtualization/VMMS, but user is not admin; Hyper-V `Get-VM` returns Access Denied; DISM Sandbox query requires elevation; Sandbox executable absent; WSL Docker distribution is not a Windows guest. No browser MOTW test or security setting change. Sprint 16A BLOCKED pending access to a disposable Windows 11 VM/Sandbox and real browser-downloaded artifact test.
 - Sprint 16B acceptance review: required execution/cancellation/process/result/usage-provenance/GUI/migration/test rows PASS. Exact provider bill is UNKNOWN by design and not required when the provider reports `free_or_unpriced`; arbitrary semantic correctness without a declared expected result is outside required acceptance. Mark Sprint 16B COMPLETED while keeping those product data/verification limits explicit.
 - Sprint 17 stays BLOCKED until 16A passes. No Release created.
+
+## Handoff - Sandbox launched; private artifact authentication required - 2026-11-17
+
+Current Sandbox is alive and Edge is open on GitHub sign-in. Current user did not enter or expose credentials. The private Actions URL returned 404 before authentication. Real guest confirmed through `WindowsSandboxRemoteSession`, `vmmemWindowsSandbox`, VM worker, and the visible Sandbox desktop; no admin/elevation or security-policy changes were used.
+
+Artifact run 44117365174 is available per GitHub artifact API; prior manifest SHA `a3f7898703dc68111c715f65ef888699415882dcc732a41ee48fee49a4c31753`, 19,771,386 bytes. This does not count as a Sandbox download/hash. No Zone.Identifier or SmartScreen outcome exists. Screenshot: `docs/evidence/sprint-16a/sandbox-private-run-44117365174-unauthenticated.jpg`.
+
+Next: user needs to authenticate in the visible Sandbox Edge session, then say it is ready. Continue only after login is complete: download from run artifact in Edge, verify file SHA, inspect Zone.Identifier, and observe default SmartScreen/AppControl with no bypass. Keep Sprint 16A BLOCKED and Sprint 17 BLOCKED until the result is recorded.
+
+## Handoff - Sprint 16A closed; Sprint 17 started - 2026-11-17
+
+The preceding unauthenticated-browser entry is historical and superseded. The user signed in to GitHub inside Windows Sandbox Edge. Because Computer Use could not capture the guest, the supported `wsb` CLI was used to run read-only checks and capture actual guest screenshots through a narrowly shared evidence directory. The guest was Windows 11 Enterprise build 26100, user `WDAGUtilityAccount`.
+
+Run 44117365174 artifact was downloaded by Edge from the run's artifact link. ZIP SHA-256 `4C35B3208F6D4C64F09E901EAE8F63731E06EFC9FEAD75271616C7B68330B002`, size 19,759,642, ZoneId=3. Windows Shell extraction yielded `Kardo-Setup-x64.exe`, SHA-256 `A3F7898703DC68111C715F65EF888699415882DCC732A41EE48FEE49A4C31753`, size 19,771,386, ZoneId=3, `NotSigned`. The manifest hash matched.
+
+Normal Shell open produced no warning or block; NSIS ran and Kardo plus backend started. Smart App Control was Evaluation (`VerifiedAndReputablePolicyState=2`), not Enforcement. SmartScreen policy was unconfigured; Microsoft documents its default as enabled, but the guest's Windows Security UI setting could not be opened. Therefore the observation is “no warning in this guest,” not a guarantee for other devices or SAC Enforcement. No security settings changed and no warning bypassed. Installer was not run on the host. App was closed normally, no Kardo/backend process remained; cleanup exit code was unavailable.
+
+Evidence directory: `docs/evidence/sprint-16a/sandbox-wsb-cli-20261117/`. Sprint 16A **COMPLETED**, Sprint 16B remains **COMPLETED**, Sprint 17 **IN_PROGRESS**. Next: continue the existing Sprint 17 plan—sidecar/integrity, clean install/upgrade/repair/uninstall, rollback, data retention, and default-security acceptance. Do not claim those Sprint 17 criteria are complete yet. No commit/push; the final batch policy remains.
+
+## Handoff - Sprint 17 installer and sidecar verification - 2026-11-17
+
+Sprint 16A closure evidence and Sprint 16B completion were retained. Sprint 17 remains **IN_PROGRESS**; Sprint 18 has not started.
+
+Code changes: `apps/desktop/src-tauri/build.rs` hashes the frozen release backend and embeds the expected SHA-256; `src/lib.rs` verifies the packaged sidecar before spawn and writes token-free startup errors to `%APPDATA%\app.kardo.desktop\backend-startup-error.txt`; exact `sha2 = 0.10.9` was added as a direct pinned dependency. Targeted tamper test, release `cargo check --locked`, and embedded-hash test passed. rustfmt was unavailable.
+
+Windows Sandbox evidence is under `docs/evidence/sprint-17/sandbox-existing-20261117/`. Test-only 0.1.0 -> 0.1.1 upgrade retained the database hash and marker; rollback restored 0.1.0 and retained both; uninstall removed app binaries and retained user data. These tests reused an existing profile, so clean-install is UNKNOWN. Repair is UNKNOWN. Uninstall exit codes were not captured. A process audit observed the GUI and two backend processes; a graceful GUI close left no matching process. Backend exit codes remain UNKNOWN. Some individual launch samples did not show a backend, so investigate only if a new targeted run can capture process start and exit status atomically. The direct stdin shutdown diagnostic raced server startup and failed; do not repeat it unchanged.
+
+Remaining Sprint 17 gates: clean-profile install, repair, backend exit-code/health evidence for the installed packaged build, MOTW/default security behavior for the current package, and SBOM/license inventory. No test package should be published. The test build outputs were restored from pre-build copies with verified hashes; `dist/Kardo-Setup-x64.exe` was unchanged. No commit/push was made.
+
+Repair follow-up: `repair-test.txt` confirms NSIS `/UPDATE` restored the temporarily isolated packaged sidecar to SHA-256 `1e05741bd2fbd67042302ad271369155b70b43d15bc01e24976f7c588db5316f`; SQLite SHA-256 and retention marker were unchanged. The installer process exit code was not captured. Repair outcome is PASS. Remaining UNKNOWN: clean-profile installation, current-package MOTW/default-security test, and backend exit code. Do not advance to Sprint 18.
+
+## Current authoritative Sprint 17 handoff - 2026-11-17
+
+Sprint 16A and Sprint 16B are COMPLETED. Sprint 17 is IN_PROGRESS; Sprint 18 has not started. The prior S17 notes saying clean-profile/backend exit/SBOM were UNKNOWN are superseded where the current test provides newer evidence; prior failure records remain preserved.
+
+Latest clean Sandbox test: `docs/evidence/sprint-17/sandbox-clean-20261117/final-clean-lifecycle.txt`. New Sandbox ID `3c9f2f22-5b49-4f32-957f-4ec35f7bb731`, Windows 11 Enterprise build 26100, clean WDAGUtilityAccount profile. Test-only installer `Kardo-test-0.1.1-jsonl.exe`, SHA-256 `F844CCF38C2325BF081D7233DF3B764997736A4D9DA674FA03A8F8554E184E42`, 19,238,742 bytes, NotSigned; source commit `c273ed9cb07ea0fb52e17f511ce3f3c87f59f742`, dirty worktree fingerprint `0dde50a007954eecae6148d46615b3a1555a825b7d1323f2014bb5cfb2a04c3b`. Install exit 0; GUI and backend process tree observed; first-run DB created; normal close accepted; application-owned backend JSONL records PID 7280, shutdown stdin true, exit code 0, forced false; no Kardo processes remained. GUI screenshot: `final-clean-first-run-gui.png`.
+
+`backend-lifecycle.jsonl` writer was changed to compact single-line `serde_json::to_string`; its targeted unit test passed. The new real Sandbox run now verifies the managed child exit status, superseding the external observer's null exit-code result. The earlier malformed multiline JSON failure remains in `lifecycle-package-run.txt`.
+
+SBOMs now include npm, Cargo, Python runtime/build locks, and a two-component bundled runtime inventory. `python scripts/generate_sbom.py` passed; the reproducibility rerun yielded identical SHA-256s for five CycloneDX BOMs, environment BOM, and notices. Unknown license metadata count is zero; full license text bundle/legal review is not asserted. `cargo fmt --check` was run with pinned Rust 1.99.1 rustfmt and failed due pre-existing formatting hunks in `src/lib.rs`; build.rs targeted check passed.
+
+Remaining release gate: current 0.1.1 test package has not been downloaded by Edge over HTTPS, and its Zone.Identifier/SmartScreen/SAC behavior is UNKNOWN. It was copied through the Sandbox shared folder. Do not reuse the 16A package security evidence. A private authenticated HTTPS artifact path and browser download are prerequisites. No security controls were changed or bypassed.
+
+No commit/push/release was made; the user's current instruction defers batch commit/push until all Sprint 17 mandatory acceptance criteria pass. `dist/Kardo-Setup-x64.exe` stays at hash `FA56C1541A106EFC868889C81D62C1A62064D9BA6FAD232F3CC850400D556A57`; overwritten build targets were restored from verified `.tools/sprint17-precompact-jsonl-build-backup/`. Do not begin Sprint 18.
+
+## Handoff - Sprint 17 temporary private artifact ready - 2026-11-17
+
+Sprint 17 remains IN_PROGRESS. Sprint 16A and 16B remain COMPLETED; Sprint 18 NOT STARTED.
+
+The hash-identical test installer is available in private Actions artifact run `44171085929`, artifact name `kardo-sprint17-test-installer-c273ed9`, URL: `https://github.com/serhankoral/kardo/actions/runs/44171085929`. Temporary branch `codex/sprint17-private-edge-test` commit `757aacaaf9741c93d4bee3c6265bebcb585ec892` is based on source HEAD `c273ed9`; only the candidate EXE, hash/source manifest, and upload workflow were pushed. `main` remains unchanged; no release was created. Host-side artifact download matched 19,238,742 bytes and SHA-256 `F844CCF38C2325BF081D7233DF3B764997736A4D9DA674FA03A8F8554E184E42`.
+
+The new Sandbox Edge opened the private Actions run and displayed signed-out 404. Screenshot: `docs/evidence/sprint-17/sandbox-clean-20261117/sandbox-edge-artifact.png`. Required user action: sign in to GitHub in that Edge session, then tell Codex “hazır”. Do not use host `gh` download as the browser test. After authentication: download the Actions artifact in Edge, record ZIP/EXE hashes and `Zone.Identifier`, then observe SmartScreen/SAC and launch normally with no warning bypass. The candidate is `NotSigned`; the prior Sprint 16A package's result is not evidence for this test.
+
+`cargo fmt --check` now PASS after formatting only `src/lib.rs` and `build.rs`; no behavior changes or installer rebuild. SBOM generation and reproducibility remain PASS; full-text license legal review is not asserted. The clean-install/backend shutdown evidence remains PASS from `final-clean-lifecycle.txt`. No production release, main commit/push, or `dist` change.
+## Handoff - Sprint 17 closed; Sprint 18 acceptance underway - 2026-11-18
+
+Sprint 17 is COMPLETED; Sprint 16A/16B remain COMPLETED. Sprint 18 is IN_PROGRESS and owns final clean Windows release-readiness acceptance. Do not create a stable release until its evidence matrix is complete.
+
+The last Sprint 17 gate used the authenticated Windows Sandbox Edge session and Private Actions run `44171085929`, artifact `14368296216`. ZIP SHA-256 `B03012D09D1ADD7D02E613306A22947FD75E5C1269CCAE8A5BF96FFABE59B6BA`, size 19,238,908, ZoneId=3. Extracted unsigned test EXE SHA-256 `F844CCF38C2325BF081D7233DF3B764997736A4D9DA674FA03A8F8554E184E42`, size 19,238,742, ZoneId=3; matches the already clean-install-tested candidate from source HEAD `c273ed9cb07ea0fb52e17f511ce3f3c87f59f742`.
+
+Sandbox security state: SAC Evaluation (`VerifiedAndReputablePolicyState=2`), not Enforcement. Launch produced the generic Windows Shell unsigned-publisher warning. No SmartScreen-specific branded verdict was observed; registry values were unconfigured, Debug channel disabled. The warning was canceled; Run was not clicked. No installer launch is claimed from this security observation, and no controls were changed or bypassed. Evidence lives in `docs/evidence/sprint-17/sandbox-clean-20261117/`; signed SAS HostUrl is redacted in the log.
+
+Sprint 18 task is to close online/offline install, first-run, user OAuth + real provider, task/resume, memory, upgrade, and uninstall/data-preservation evidence on clean Windows. Existing clean first-run GUI/backend and historical upgrade/rollback/repair/uninstall test evidence are reusable only within their recorded scope; do not claim configured-provider, OAuth, or end-to-end task/resume acceptance without a real user-authorized account and observed run. User-provided credentials are not in hand and must not be requested or logged by automation. No stable release yet.
+
+Git: Private repo `serhankoral/kardo`; `main` was at `c273ed9cb07ea0fb52e17f511ce3f3c87f59f742` before the pending audited batch. The authorized temporary artifact branch is `codex/sprint17-private-edge-test` at `757aacaaf9741c93d4bee3c6265bebcb585ec892`; successful private artifact workflow run `44171085929`. Next: finish staged diff/secret audit, commit/push the scoped source/docs/evidence batch to `main` per user authorization, verify remote SHA/visibility, then continue Sprint 18 without publishing a release.

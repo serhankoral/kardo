@@ -65,3 +65,29 @@ Run 44117365174 succeeded; the downloaded installer matched the manifest size/ha
 Sprint 16B has been re-audited against its mandatory matrix and is COMPLETED. Exact provider billing remains UNKNOWN as permitted when usage is `free_or_unpriced`; arbitrary-task semantics without expected outputs are a documented limitation. Sprint 16A is BLOCKED because this Windows 11 Pro host is not elevated, Hyper-V VM listing is Access Denied, Windows Sandbox is not installed, and no isolated Windows guest/browser test was available. No security setting changed. Sprint 17 remains BLOCKED.
 
 The current global notify key is absent. Latest hook warning is from live PID 4008's stale after_agent/legacy_notify state. A new isolated read-only CLI run returned READY/exit 0 with no hook warning. Do not terminate PID 4008 while it hosts the active session. Restart the Codex host normally; legacy computer-use turn-ended notification remains disabled until a supported non-command-line delivery path is available.
+
+## Sprint 17 closure - 2026-11-18
+
+Sprint 17's required installer/lifecycle/integrity/SBOM/formatting and current-package Edge HTTPS/MOTW/default-security observation criteria have evidence and are recorded COMPLETED in `tasks/SPRINT-17.md`. The exact unsigned test package was Edge-downloaded in Windows Sandbox; ZIP and EXE carried ZoneId=3 and hashes matched. The guest was SAC Evaluation, not Enforcement. A generic unsigned-publisher Windows Shell warning was observed and canceled; no SmartScreen-specific reputation verdict or SAC Enforcement behavior is claimed. Do not change security settings or click through warnings for this evidence. Sprint 18 is IN_PROGRESS; do not create a stable Release until its clean Windows acceptance matrix is satisfied.
+
+## Sprint 16A Windows Sandbox browser attempt - 2026-11-17
+
+The current session supersedes the earlier note that Sandbox was absent. `WindowsSandbox.exe` and package 0.8.114.0 are available; a real Windows 11 guest and Edge browser launched without changing settings or elevating. The Private GitHub Actions run returned 404 while unauthenticated; Edge is left at the GitHub sign-in page. No credential was supplied, and no artifact was downloaded. Therefore installer SHA inside guest, MOTW, and SmartScreen/AppControl outcomes remain UNKNOWN. Screenshot is `docs/evidence/sprint-16a/sandbox-private-run-44117365174-unauthenticated.jpg`. The required next prerequisite is user authentication inside that Sandbox browser; Sprint 16A and Sprint 17 remain BLOCKED.
+
+## Sprint 16A Sandbox acceptance result - 2026-11-17
+
+The authenticated Windows Sandbox Edge download and security observation supersede the unauthenticated attempt above. Run 44117365174 artifact ZIP SHA-256 `4C35B3208F6D4C64F09E901EAE8F63731E06EFC9FEAD75271616C7B68330B002`; extracted unsigned installer SHA-256 `A3F7898703DC68111C715F65EF888699415882DCC732A41EE48FEE49A4C31753`. ZIP and extracted EXE both had ZoneId=3. Smart App Control was in Evaluation mode (`VerifiedAndReputablePolicyState=2`), not Enforcement. No warning/block appeared when opened through Shell; installer launched Kardo and its backend. No security setting changed or warning bypassed. Evidence is in `docs/evidence/sprint-16a/sandbox-wsb-cli-20261117/`. Sprint 16A COMPLETED, Sprint 16B remains COMPLETED, Sprint 17 IN_PROGRESS. Do not claim SAC Enforcement was tested. No commit/push was made.
+
+## Sprint 17 latest evidence checkpoint - 2026-11-17
+
+Sprint 16A and Sprint 16B remain COMPLETED. Sprint 17 is IN_PROGRESS; Sprint 18 is NOT STARTED. The current Sprint 17 acceptance matrix in `tasks/SPRINT-17.md` supersedes older dated status lines, while preserving historical failure logs.
+
+The current local test-only 0.1.1 installer passed clean Windows 11 Sandbox install and managed app/backend shutdown: SHA-256 `F844CCF38C2325BF081D7233DF3B764997736A4D9DA674FA03A8F8554E184E42`, source commit `c273ed9cb07ea0fb52e17f511ce3f3c87f59f742`, worktree fingerprint `0dde50a007954eecae6148d46615b3a1555a825b7d1323f2014bb5cfb2a04c3b`. Backend lifecycle JSONL records `shutdown_stdin_sent=true`, `exit_code=0`, `forced=false`; guest process count after close is zero.
+
+Current package browser HTTPS/MOTW/default-security evidence is BLOCKED/UNKNOWN. SBOM/license inventory and deterministic generation PASS; full-text license notices/legal review remain UNKNOWN. Full `cargo fmt --check` FAIL due pre-existing formatting differences; scoped touched-code formatting is clean. No commit/push/release; no `dist` artifact changed. See `docs/evidence/sprint-17/` and `docs/sbom/`.
+
+## Sprint 17 private artifact and rustfmt update - 2026-11-17
+
+The authorized temporary artifact workflow is on Private-only branch `codex/sprint17-private-edge-test` at commit `757aacaaf9741c93d4bee3c6265bebcb585ec892`; it contains only the unmodified test EXE, identity manifest, and artifact workflow. Run `44171085929` passed; uploaded artifact SHA-256 and size match the candidate. `main` stays at `c273ed9` and no release was created.
+
+Actual Sandbox Edge currently shows GitHub 404 while signed out. Await user sign-in, then download there and inspect MOTW and default security behavior. Do not treat the host-side artifact hash check as Edge acceptance. `cargo fmt --check` now passes after formatting only the required Rust sources, with no behavior changes. Sprint 17 IN_PROGRESS; Sprint 18 NOT STARTED.

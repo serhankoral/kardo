@@ -1,0 +1,11 @@
+﻿Sprint 17 latest targeted test, 2026-11-17
+
+Sandbox identity 3c9f2f22-5b49-4f32-957f-4ec35f7bb731 (new Windows Sandbox instance), guest Windows 11 Enterprise build 26100, WDAGUtilityAccount. The prior Sandbox ID was stopped after evidence showed its profile retained KARDO; no profile data was copied out. The new instance baseline showed no %LOCALAPPDATA%\Kardo, no %APPDATA%\app.kardo.desktop, no uninstall registry entry, and no KARDO process.
+
+Candidate: Kardo-test-0.1.1-jsonl.exe, test-only version 0.1.1, source HEAD c273ed9cb07ea0fb52e17f511ce3f3c87f59f742 with uncommitted worktree changes, 19,238,742 bytes, SHA-256 F844CCF38C2325BF081D7233DF3B764997736A4D9DA674FA03A8F8554E184E42, Authenticode NotSigned. This was copied through the Sandbox shared folder, not fetched by browser; MOTW is not tested.
+
+Installer exited 0 without forced termination. Installed GUI launched and first-run database was created. Process records: desktop PID 7980 parent 7732; backend supervisor PID 7280 parent 7980; backend worker PID 5172 parent 7280. Screenshot final-clean-first-run-gui.png confirms the KARDO window and backend sidecar console.
+
+CloseMainWindow returned true; no matching KARDO process remained, forced=false. The application-owned backend-lifecycle.jsonl record is a single valid JSON line: backend PID 7280, shutdown_stdin_sent=true, exit_code=0, forced=false. This is the managed Child::wait status, not an external PID observer's unavailable ExitCode field.
+
+Result: clean-install + first-run GUI/backend + managed backend exit code PASS for this exact local test candidate. Current-package Edge/MOTW/SmartScreen/SAC remains UNKNOWN/BLOCKED because no HTTPS browser download occurred. Older direct external process ExitCode observer returning null and older pretty-printed JSON logger failure remain retained in backend-exit-code-targeted.txt and lifecycle-package-run.txt; neither is hidden or used to assert clean exit. The first attempt against stale Sandbox profile correctly aborted before install and is preserved at the start of final-clean-lifecycle.txt.

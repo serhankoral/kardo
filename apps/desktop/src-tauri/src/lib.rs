@@ -1,15 +1,16 @@
 use getrandom::fill as random_bytes;
 use serde::{Deserialize, Serialize};
-use std::fs;
+use sha2::{Digest, Sha256};
+use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{mpsc, Mutex};
 #[cfg(feature = "gui-lifecycle-probe")]
 use std::sync::Arc;
+use std::sync::{mpsc, Mutex};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::{Manager, RunEvent, State};
 
 #[derive(Deserialize)]
@@ -22,6 +23,7 @@ struct BackendRuntime {
     child: Mutex<Child>,
     stdin: Mutex<ChildStdin>,
     shutdown_started: AtomicBool,
+    shutdown_log_path: PathBuf,
     port: u16,
     token: String,
     #[cfg(feature = "gui-lifecycle-probe")]
@@ -52,6 +54,7 @@ impl BackendRuntime {
             .collect::<String>();
 
         let (executable, backend_dir) = backend_command_paths(resource_dir)?;
+        let shutdown_log_path = app_data_dir.join("backend-lifecycle.jsonl");
         let mut command = Command::new(executable);
         command
             .current_dir(&backend_dir)
@@ -68,7 +71,14 @@ impl BackendRuntime {
         command.args(["--port", "0"]);
         // These user paths locate the official Codex CLI and reject overlap with global auth data.
         for variable in [
-            "PATH", "SystemRoot", "WINDIR", "TEMP", "TMP", "LOCALAPPDATA", "APPDATA", "USERPROFILE",
+            "PATH",
+            "SystemRoot",
+            "WINDIR",
+            "TEMP",
+            "TMP",
+            "LOCALAPPDATA",
+            "APPDATA",
+            "USERPROFILE",
         ] {
             if let Some(value) = std::env::var_os(variable) {
                 command.env(variable, value);
@@ -121,13 +131,13 @@ impl BackendRuntime {
         #[cfg(feature = "gui-lifecycle-probe")]
         let test_shutdown_exit_code = Arc::new(Mutex::new(None));
         #[cfg(feature = "gui-lifecycle-probe")]
-        let test_shutdown_command_sent =
-            Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let test_shutdown_command_sent = Arc::new(std::sync::atomic::AtomicBool::new(false));
 
         Ok(Self {
             child: Mutex::new(child),
             stdin: Mutex::new(stdin),
             shutdown_started: AtomicBool::new(false),
+            shutdown_log_path,
             port: ready.port,
             token,
             #[cfg(feature = "gui-lifecycle-probe")]
@@ -171,7 +181,9 @@ impl BackendRuntime {
         let url = format!("http://127.0.0.1:{}{}", self.port, path);
         let authorization = format!("Bearer {}", self.token);
         let result = match (method, body) {
-            ("GET", None) => ureq::get(&url).header("Authorization", &authorization).call(),
+            ("GET", None) => ureq::get(&url)
+                .header("Authorization", &authorization)
+                .call(),
             ("POST", Some(value)) => {
                 let request = ureq::post(&url).header("Authorization", &authorization);
                 let request = if let Some((name, value)) = extra_header {
@@ -232,17 +244,23 @@ impl BackendRuntime {
                 .store(shutdown_sent, Ordering::SeqCst);
             if let Some(path) = &test_phase_log_path {
                 let detail = format!("sent={shutdown_sent}");
-                let _ = write_gui_lifecycle_probe_phase(path, "backend_stdin_shutdown", Some(&detail));
+                let _ =
+                    write_gui_lifecycle_probe_phase(path, "backend_stdin_shutdown", Some(&detail));
             }
         }
-        #[cfg(not(feature = "gui-lifecycle-probe"))]
-        let _ = shutdown_sent;
-
         if let Ok(mut child) = self.child.lock() {
+            let pid = child.id();
             let deadline = Instant::now() + Duration::from_secs(5);
             while Instant::now() < deadline {
                 match child.try_wait() {
                     Ok(Some(status)) => {
+                        write_backend_lifecycle_record(
+                            &self.shutdown_log_path,
+                            pid,
+                            shutdown_sent,
+                            status.code(),
+                            false,
+                        );
                         #[cfg(not(feature = "gui-lifecycle-probe"))]
                         let _ = status;
                         #[cfg(feature = "gui-lifecycle-probe")]
@@ -251,9 +269,15 @@ impl BackendRuntime {
                                 *exit_code = status.code();
                             }
                             if let Some(path) = &test_phase_log_path {
-                                let detail = status.code().map(|code| format!("exit_code={code};forced=false"))
+                                let detail = status
+                                    .code()
+                                    .map(|code| format!("exit_code={code};forced=false"))
                                     .unwrap_or_else(|| "exit_code=unknown;forced=false".to_owned());
-                                let _ = write_gui_lifecycle_probe_phase(path, "backend_process_exit", Some(&detail));
+                                let _ = write_gui_lifecycle_probe_phase(
+                                    path,
+                                    "backend_process_exit",
+                                    Some(&detail),
+                                );
                             }
                         }
                         return;
@@ -262,30 +286,76 @@ impl BackendRuntime {
                     Err(_) => break,
                 }
             }
-            #[cfg(feature = "gui-lifecycle-probe")]
             let forced_kill_requested = child.kill().is_ok();
-            #[cfg(not(feature = "gui-lifecycle-probe"))]
-            let _ = child.kill();
             #[cfg(feature = "gui-lifecycle-probe")]
             if let Some(path) = &test_phase_log_path {
                 let detail = format!("kill_succeeded={forced_kill_requested}");
-                let _ = write_gui_lifecycle_probe_phase(path, "backend_forced_kill_requested", Some(&detail));
+                let _ = write_gui_lifecycle_probe_phase(
+                    path,
+                    "backend_forced_kill_requested",
+                    Some(&detail),
+                );
             }
-            if let Ok(status) = child.wait() {
-                #[cfg(not(feature = "gui-lifecycle-probe"))]
-                let _ = status;
-                #[cfg(feature = "gui-lifecycle-probe")]
-                {
-                    if let Ok(mut exit_code) = self.test_shutdown_exit_code.lock() {
-                        *exit_code = status.code();
-                    }
-                    if let Some(path) = &test_phase_log_path {
-                        let detail = status.code().map(|code| format!("exit_code={code};forced_kill_succeeded={forced_kill_requested}"))
-                            .unwrap_or_else(|| format!("exit_code=unknown;forced_kill_succeeded={forced_kill_requested}"));
-                        let _ = write_gui_lifecycle_probe_phase(path, "backend_process_exit", Some(&detail));
+            match child.wait() {
+                Ok(status) => {
+                    write_backend_lifecycle_record(
+                        &self.shutdown_log_path,
+                        pid,
+                        shutdown_sent,
+                        status.code(),
+                        forced_kill_requested,
+                    );
+                    #[cfg(not(feature = "gui-lifecycle-probe"))]
+                    let _ = status;
+                    #[cfg(feature = "gui-lifecycle-probe")]
+                    {
+                        if let Ok(mut exit_code) = self.test_shutdown_exit_code.lock() {
+                            *exit_code = status.code();
+                        }
+                        if let Some(path) = &test_phase_log_path {
+                            let detail = status.code().map(|code| format!("exit_code={code};forced_kill_succeeded={forced_kill_requested}"))
+                                .unwrap_or_else(|| format!("exit_code=unknown;forced_kill_succeeded={forced_kill_requested}"));
+                            let _ = write_gui_lifecycle_probe_phase(
+                                path,
+                                "backend_process_exit",
+                                Some(&detail),
+                            );
+                        }
                     }
                 }
+                Err(_) => write_backend_lifecycle_record(
+                    &self.shutdown_log_path,
+                    pid,
+                    shutdown_sent,
+                    None,
+                    forced_kill_requested,
+                ),
             }
+        }
+    }
+}
+
+fn write_backend_lifecycle_record(
+    path: &Path,
+    pid: u32,
+    shutdown_stdin_sent: bool,
+    exit_code: Option<i32>,
+    forced: bool,
+) {
+    let timestamp_ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_millis())
+        .unwrap_or_default();
+    let record = serde_json::json!({
+        "timestamp_unix_ms": timestamp_ms,
+        "pid": pid,
+        "shutdown_stdin_sent": shutdown_stdin_sent,
+        "forced": forced,
+        "exit_code": exit_code,
+    });
+    if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(path) {
+        if let Ok(line) = serde_json::to_string(&record) {
+            let _ = writeln!(file, "{line}");
         }
     }
 }
@@ -318,7 +388,23 @@ fn backend_command_paths(resource_dir: &Path) -> Result<(PathBuf, PathBuf), Stri
             executable.display()
         ));
     }
+    verify_backend_sha256(&executable, env!("KARDO_BACKEND_SHA256"))?;
     Ok((executable, resource_dir.to_owned()))
+}
+
+fn verify_backend_sha256(path: &Path, expected: &str) -> Result<(), String> {
+    let mut file = File::open(path)
+        .map_err(|error| format!("Could not read packaged Kardo backend: {error}"))?;
+    let mut hasher = Sha256::new();
+    io::copy(&mut file, &mut hasher)
+        .map_err(|error| format!("Could not hash packaged Kardo backend: {error}"))?;
+    let actual = format!("{:x}", hasher.finalize());
+    if actual != expected {
+        return Err(format!(
+            "Packaged Kardo backend SHA-256 mismatch (expected {expected}, got {actual})"
+        ));
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -362,8 +448,13 @@ fn omniroute_save_profile(
     reasoning_effort: Option<String>,
     backend: State<'_, BackendRuntime>,
 ) -> Result<serde_json::Value, String> {
-    if !["kardo-default", "kardo-planner", "kardo-consultant", "kardo-local"]
-        .contains(&name.as_str())
+    if ![
+        "kardo-default",
+        "kardo-planner",
+        "kardo-consultant",
+        "kardo-local",
+    ]
+    .contains(&name.as_str())
     {
         return Err("Unknown OmniRoute profile".to_owned());
     }
@@ -383,8 +474,13 @@ fn omniroute_select_profile(
     profile_name: String,
     backend: State<'_, BackendRuntime>,
 ) -> Result<serde_json::Value, String> {
-    if !["kardo-default", "kardo-planner", "kardo-consultant", "kardo-local"]
-        .contains(&profile_name.as_str())
+    if ![
+        "kardo-default",
+        "kardo-planner",
+        "kardo-consultant",
+        "kardo-local",
+    ]
+    .contains(&profile_name.as_str())
     {
         return Err("Unknown OmniRoute profile".to_owned());
     }
@@ -400,8 +496,13 @@ fn omniroute_get_profile(
     profile_name: String,
     backend: State<'_, BackendRuntime>,
 ) -> Result<serde_json::Value, String> {
-    if !["kardo-default", "kardo-planner", "kardo-consultant", "kardo-local"]
-        .contains(&profile_name.as_str())
+    if ![
+        "kardo-default",
+        "kardo-planner",
+        "kardo-consultant",
+        "kardo-local",
+    ]
+    .contains(&profile_name.as_str())
     {
         return Err("Unknown OmniRoute profile".to_owned());
     }
@@ -424,8 +525,11 @@ fn local_generate(
     max_output_tokens: u32,
     backend: State<'_, BackendRuntime>,
 ) -> Result<serde_json::Value, String> {
-    if model.trim().is_empty() || model.len() > 256 || prompt.trim().is_empty()
-        || prompt.len() > 100_000 || !(1..=4096).contains(&max_output_tokens)
+    if model.trim().is_empty()
+        || model.len() > 256
+        || prompt.trim().is_empty()
+        || prompt.len() > 100_000
+        || !(1..=4096).contains(&max_output_tokens)
     {
         return Err("Invalid local generation request".to_owned());
     }
@@ -450,7 +554,8 @@ fn memory_save(
     backend: State<'_, BackendRuntime>,
 ) -> Result<serde_json::Value, String> {
     backend.api_request(
-        "POST", "/api/memory",
+        "POST",
+        "/api/memory",
         Some(serde_json::json!({
             "scope_type": scope_type, "scope_id": scope_id, "content": content,
             "provenance": provenance, "consent": consent
@@ -467,7 +572,8 @@ fn memory_search(
     backend: State<'_, BackendRuntime>,
 ) -> Result<serde_json::Value, String> {
     backend.api_request(
-        "POST", "/api/memory/search",
+        "POST",
+        "/api/memory/search",
         Some(serde_json::json!({
             "query": query, "scope_type": scope_type, "scope_id": scope_id,
             "complexity": complexity
@@ -480,11 +586,18 @@ fn memory_set_obsidian_vault(
     path: String,
     backend: State<'_, BackendRuntime>,
 ) -> Result<serde_json::Value, String> {
-    backend.api_request("PUT", "/api/memory/obsidian/vault", Some(serde_json::json!({"path": path})))
+    backend.api_request(
+        "PUT",
+        "/api/memory/obsidian/vault",
+        Some(serde_json::json!({"path": path})),
+    )
 }
 
 #[tauri::command]
-fn memory_export(memory_id: String, backend: State<'_, BackendRuntime>) -> Result<serde_json::Value, String> {
+fn memory_export(
+    memory_id: String,
+    backend: State<'_, BackendRuntime>,
+) -> Result<serde_json::Value, String> {
     backend.api_request("POST", &format!("/api/memory/{memory_id}/export"), None)
 }
 
@@ -494,8 +607,15 @@ fn mem0_status(backend: State<'_, BackendRuntime>) -> Result<serde_json::Value, 
 }
 
 #[tauri::command]
-fn mem0_save_credential(credential: String, backend: State<'_, BackendRuntime>) -> Result<serde_json::Value, String> {
-    backend.api_request("PUT", "/api/memory/mem0/credential", Some(serde_json::json!({"credential": credential})))
+fn mem0_save_credential(
+    credential: String,
+    backend: State<'_, BackendRuntime>,
+) -> Result<serde_json::Value, String> {
+    backend.api_request(
+        "PUT",
+        "/api/memory/mem0/credential",
+        Some(serde_json::json!({"credential": credential})),
+    )
 }
 
 #[tauri::command]
@@ -511,10 +631,14 @@ fn mem0_search(
     consent_to_remote: bool,
     backend: State<'_, BackendRuntime>,
 ) -> Result<serde_json::Value, String> {
-    backend.api_request("POST", "/api/memory/mem0/search", Some(serde_json::json!({
-        "query": query, "scope_type": scope_type, "scope_id": scope_id,
-        "consent_to_remote": consent_to_remote
-    })))
+    backend.api_request(
+        "POST",
+        "/api/memory/mem0/search",
+        Some(serde_json::json!({
+            "query": query, "scope_type": scope_type, "scope_id": scope_id,
+            "consent_to_remote": consent_to_remote
+        })),
+    )
 }
 
 #[tauri::command]
@@ -535,15 +659,25 @@ fn encode_path_segment(value: &str) -> String {
 }
 
 #[tauri::command]
-fn task_details(task_id: String, backend: State<'_, BackendRuntime>) -> Result<serde_json::Value, String> {
+fn task_details(
+    task_id: String,
+    backend: State<'_, BackendRuntime>,
+) -> Result<serde_json::Value, String> {
     if task_id.is_empty() || task_id.len() > 512 {
         return Err("Invalid task id".to_owned());
     }
-    backend.api_request("GET", &format!("/api/tasks/{}", encode_path_segment(&task_id)), None)
+    backend.api_request(
+        "GET",
+        &format!("/api/tasks/{}", encode_path_segment(&task_id)),
+        None,
+    )
 }
 
 #[tauri::command]
-fn task_orchestration(task_id: String, backend: State<'_, BackendRuntime>) -> Result<serde_json::Value, String> {
+fn task_orchestration(
+    task_id: String,
+    backend: State<'_, BackendRuntime>,
+) -> Result<serde_json::Value, String> {
     if task_id.is_empty() || task_id.len() > 512 {
         return Err("Invalid task id".to_owned());
     }
@@ -561,14 +695,27 @@ fn task_analyze(
     model_group: String,
     backend: State<'_, BackendRuntime>,
 ) -> Result<serde_json::Value, String> {
-    if task_id.is_empty() || task_id.len() > 512 || workspace.trim().is_empty() || workspace.len() > 4096
-        || !matches!(model_group.as_str(), "codex-app-server" | "kardo-default" | "kardo-planner" | "kardo-consultant" | "kardo-local")
+    if task_id.is_empty()
+        || task_id.len() > 512
+        || workspace.trim().is_empty()
+        || workspace.len() > 4096
+        || !matches!(
+            model_group.as_str(),
+            "codex-app-server"
+                | "kardo-default"
+                | "kardo-planner"
+                | "kardo-consultant"
+                | "kardo-local"
+        )
     {
         return Err("Invalid task analysis request".to_owned());
     }
     backend.api_request(
         "POST",
-        &format!("/api/tasks/{}/orchestrator/analyze", encode_path_segment(&task_id)),
+        &format!(
+            "/api/tasks/{}/orchestrator/analyze",
+            encode_path_segment(&task_id)
+        ),
         Some(serde_json::json!({"workspace": workspace, "model_group": model_group})),
     )
 }
@@ -581,15 +728,23 @@ fn task_consult_plan(
     provider: String,
     backend: State<'_, BackendRuntime>,
 ) -> Result<serde_json::Value, String> {
-    if task_id.is_empty() || task_id.len() > 512 || plan_id.is_empty() || plan_id.len() > 512
-        || workspace.trim().is_empty() || workspace.len() > 4096
+    if task_id.is_empty()
+        || task_id.len() > 512
+        || plan_id.is_empty()
+        || plan_id.len() > 512
+        || workspace.trim().is_empty()
+        || workspace.len() > 4096
         || !matches!(provider.as_str(), "codex-app-server" | "omniroute")
     {
         return Err("Invalid consultant request".to_owned());
     }
     backend.api_request(
         "POST",
-        &format!("/api/tasks/{}/orchestrator/consult/{}", encode_path_segment(&task_id), encode_path_segment(&plan_id)),
+        &format!(
+            "/api/tasks/{}/orchestrator/consult/{}",
+            encode_path_segment(&task_id),
+            encode_path_segment(&plan_id)
+        ),
         Some(serde_json::json!({"workspace": workspace, "provider": provider})),
     )
 }
@@ -605,7 +760,11 @@ fn task_approve_plan(
     }
     backend.api_request(
         "POST",
-        &format!("/api/tasks/{}/plans/{}/approve", encode_path_segment(&task_id), encode_path_segment(&plan_id)),
+        &format!(
+            "/api/tasks/{}/plans/{}/approve",
+            encode_path_segment(&task_id),
+            encode_path_segment(&plan_id)
+        ),
         None,
     )
 }
@@ -617,26 +776,39 @@ fn task_execute(
     workspace: String,
     backend: State<'_, BackendRuntime>,
 ) -> Result<serde_json::Value, String> {
-    if task_id.is_empty() || task_id.len() > 512 || plan_id.is_empty() || plan_id.len() > 512
-        || workspace.trim().is_empty() || workspace.len() > 4096
+    if task_id.is_empty()
+        || task_id.len() > 512
+        || plan_id.is_empty()
+        || plan_id.len() > 512
+        || workspace.trim().is_empty()
+        || workspace.len() > 4096
     {
         return Err("Invalid executor request".to_owned());
     }
     backend.api_request(
         "POST",
-        &format!("/api/tasks/{}/orchestrator/execute", encode_path_segment(&task_id)),
+        &format!(
+            "/api/tasks/{}/orchestrator/execute",
+            encode_path_segment(&task_id)
+        ),
         Some(serde_json::json!({"plan_id": plan_id, "workspace": workspace})),
     )
 }
 
 #[tauri::command]
-fn task_cancel_execution(task_id: String, backend: State<'_, BackendRuntime>) -> Result<serde_json::Value, String> {
+fn task_cancel_execution(
+    task_id: String,
+    backend: State<'_, BackendRuntime>,
+) -> Result<serde_json::Value, String> {
     if task_id.is_empty() || task_id.len() > 512 {
         return Err("Invalid executor cancellation request".to_owned());
     }
     backend.api_request(
         "POST",
-        &format!("/api/tasks/{}/orchestrator/cancel", encode_path_segment(&task_id)),
+        &format!(
+            "/api/tasks/{}/orchestrator/cancel",
+            encode_path_segment(&task_id)
+        ),
         Some(serde_json::json!({})),
     )
 }
@@ -661,13 +833,29 @@ fn task_create(
     idempotency_key: String,
     backend: State<'_, BackendRuntime>,
 ) -> Result<serde_json::Value, String> {
-    if title.trim().is_empty() || title.len() > 500 || prompt.trim().is_empty() || prompt.len() > 500_000
-        || !matches!(model_group.as_str(), "codex-app-server" | "kardo-default" | "kardo-planner" | "kardo-consultant" | "kardo-local")
-        || idempotency_key.trim().is_empty() || idempotency_key.len() > 200
+    if title.trim().is_empty()
+        || title.len() > 500
+        || prompt.trim().is_empty()
+        || prompt.len() > 500_000
+        || !matches!(
+            model_group.as_str(),
+            "codex-app-server"
+                | "kardo-default"
+                | "kardo-planner"
+                | "kardo-consultant"
+                | "kardo-local"
+        )
+        || idempotency_key.trim().is_empty()
+        || idempotency_key.len() > 200
         || expected_artifact_path.is_some() != expected_artifact_sha256.is_some()
         || expected_artifact_path.as_ref().is_some_and(|path| {
-            path.is_empty() || path.len() > 512 || path.contains('\\') || path.starts_with('/')
-                || path.split('/').any(|part| part.is_empty() || part == "." || part == "..")
+            path.is_empty()
+                || path.len() > 512
+                || path.contains('\\')
+                || path.starts_with('/')
+                || path
+                    .split('/')
+                    .any(|part| part.is_empty() || part == "." || part == "..")
         })
         || expected_artifact_sha256.as_ref().is_some_and(|hash| {
             hash.len() != 64 || !hash.bytes().all(|byte| byte.is_ascii_hexdigit())
@@ -700,19 +888,34 @@ fn execution_select(
     requires_isolation: bool,
     backend: State<'_, BackendRuntime>,
 ) -> Result<serde_json::Value, String> {
-    backend.api_request("POST", "/api/execution/select", Some(serde_json::json!({
-        "preferred": preferred, "requires_isolation": requires_isolation
-    })))
+    backend.api_request(
+        "POST",
+        "/api/execution/select",
+        Some(serde_json::json!({
+            "preferred": preferred, "requires_isolation": requires_isolation
+        })),
+    )
 }
 
 #[tauri::command]
-fn token_usage(scope_type: String, scope_id: String, backend: State<'_, BackendRuntime>) -> Result<serde_json::Value, String> {
-    if !["task", "agent", "model"].contains(&scope_type.as_str()) || scope_id.is_empty() || scope_id.len() > 512 {
+fn token_usage(
+    scope_type: String,
+    scope_id: String,
+    backend: State<'_, BackendRuntime>,
+) -> Result<serde_json::Value, String> {
+    if !["task", "agent", "model"].contains(&scope_type.as_str())
+        || scope_id.is_empty()
+        || scope_id.len() > 512
+    {
         return Err("Invalid token usage scope".to_owned());
     }
     backend.api_request(
         "GET",
-        &format!("/api/tokens/usage/{}/{}", encode_path_segment(&scope_type), encode_path_segment(&scope_id)),
+        &format!(
+            "/api/tokens/usage/{}/{}",
+            encode_path_segment(&scope_type),
+            encode_path_segment(&scope_id)
+        ),
         None,
     )
 }
@@ -723,11 +926,18 @@ fn get_locale(backend: State<'_, BackendRuntime>) -> Result<serde_json::Value, S
 }
 
 #[tauri::command]
-fn set_locale(locale: String, backend: State<'_, BackendRuntime>) -> Result<serde_json::Value, String> {
+fn set_locale(
+    locale: String,
+    backend: State<'_, BackendRuntime>,
+) -> Result<serde_json::Value, String> {
     if !["en", "tr"].contains(&locale.as_str()) {
         return Err("Unsupported locale".to_owned());
     }
-    backend.api_request("PUT", "/api/settings/locale", Some(serde_json::json!({"locale": locale})))
+    backend.api_request(
+        "PUT",
+        "/api/settings/locale",
+        Some(serde_json::json!({"locale": locale})),
+    )
 }
 
 #[tauri::command]
@@ -736,13 +946,26 @@ fn gemini_notebook_status(backend: State<'_, BackendRuntime>) -> Result<serde_js
 }
 
 #[tauri::command]
-fn gemini_notebook_configure(client_id: String, backend: State<'_, BackendRuntime>) -> Result<serde_json::Value, String> {
-    backend.api_request("PUT", "/api/notebook/oauth-client", Some(serde_json::json!({"client_id": client_id})))
+fn gemini_notebook_configure(
+    client_id: String,
+    backend: State<'_, BackendRuntime>,
+) -> Result<serde_json::Value, String> {
+    backend.api_request(
+        "PUT",
+        "/api/notebook/oauth-client",
+        Some(serde_json::json!({"client_id": client_id})),
+    )
 }
 
 #[tauri::command]
-fn gemini_notebook_oauth_start(backend: State<'_, BackendRuntime>) -> Result<serde_json::Value, String> {
-    backend.api_request("POST", "/api/notebook/oauth/start", Some(serde_json::json!({})))
+fn gemini_notebook_oauth_start(
+    backend: State<'_, BackendRuntime>,
+) -> Result<serde_json::Value, String> {
+    backend.api_request(
+        "POST",
+        "/api/notebook/oauth/start",
+        Some(serde_json::json!({})),
+    )
 }
 
 #[tauri::command]
@@ -751,13 +974,16 @@ fn gemini_notebook_list(backend: State<'_, BackendRuntime>) -> Result<serde_json
 }
 
 #[tauri::command]
-fn gemini_notebook_disable(backend: State<'_, BackendRuntime>) -> Result<serde_json::Value, String> {
+fn gemini_notebook_disable(
+    backend: State<'_, BackendRuntime>,
+) -> Result<serde_json::Value, String> {
     backend.api_request("DELETE", "/api/notebook/connection", None)
 }
 
 #[tauri::command]
 fn open_google_oauth_url(url: String) -> Result<(), String> {
-    if url.len() > 8192 || !url.starts_with("https://accounts.google.com/o/oauth2/v2/auth?")
+    if url.len() > 8192
+        || !url.starts_with("https://accounts.google.com/o/oauth2/v2/auth?")
         || url.chars().any(char::is_control)
     {
         return Err("Unsupported external URL".to_owned());
@@ -765,16 +991,38 @@ fn open_google_oauth_url(url: String) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::ffi::OsStrExt;
-        let verb: Vec<u16> = std::ffi::OsStr::new("open").encode_wide().chain(Some(0)).collect();
-        let target: Vec<u16> = std::ffi::OsStr::new(&url).encode_wide().chain(Some(0)).collect();
+        let verb: Vec<u16> = std::ffi::OsStr::new("open")
+            .encode_wide()
+            .chain(Some(0))
+            .collect();
+        let target: Vec<u16> = std::ffi::OsStr::new(&url)
+            .encode_wide()
+            .chain(Some(0))
+            .collect();
         #[link(name = "shell32")]
         unsafe extern "system" {
-            fn ShellExecuteW(hwnd: *mut std::ffi::c_void, operation: *const u16, file: *const u16,
-                parameters: *const u16, directory: *const u16, show_command: i32) -> isize;
+            fn ShellExecuteW(
+                hwnd: *mut std::ffi::c_void,
+                operation: *const u16,
+                file: *const u16,
+                parameters: *const u16,
+                directory: *const u16,
+                show_command: i32,
+            ) -> isize;
         }
-        let result = unsafe { ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), target.as_ptr(),
-            std::ptr::null(), std::ptr::null(), 1) };
-        if result <= 32 { return Err("Could not open the system browser".to_owned()); }
+        let result = unsafe {
+            ShellExecuteW(
+                std::ptr::null_mut(),
+                verb.as_ptr(),
+                target.as_ptr(),
+                std::ptr::null(),
+                std::ptr::null(),
+                1,
+            )
+        };
+        if result <= 32 {
+            return Err("Could not open the system browser".to_owned());
+        }
         return Ok(());
     }
     #[cfg(not(target_os = "windows"))]
@@ -783,26 +1031,52 @@ fn open_google_oauth_url(url: String) -> Result<(), String> {
 
 #[tauri::command]
 fn open_codex_login_url(url: String) -> Result<(), String> {
-    let allowed_origin = url.starts_with("https://auth.openai.com/")
-        || url.starts_with("https://chatgpt.com/");
-    if url.len() > 8192 || !allowed_origin || url.contains('\\')
-        || url.chars().any(|character| character.is_control() || character.is_whitespace())
+    let allowed_origin =
+        url.starts_with("https://auth.openai.com/") || url.starts_with("https://chatgpt.com/");
+    if url.len() > 8192
+        || !allowed_origin
+        || url.contains('\\')
+        || url
+            .chars()
+            .any(|character| character.is_control() || character.is_whitespace())
     {
         return Err("Unsupported external URL".to_owned());
     }
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::ffi::OsStrExt;
-        let verb: Vec<u16> = std::ffi::OsStr::new("open").encode_wide().chain(Some(0)).collect();
-        let target: Vec<u16> = std::ffi::OsStr::new(&url).encode_wide().chain(Some(0)).collect();
+        let verb: Vec<u16> = std::ffi::OsStr::new("open")
+            .encode_wide()
+            .chain(Some(0))
+            .collect();
+        let target: Vec<u16> = std::ffi::OsStr::new(&url)
+            .encode_wide()
+            .chain(Some(0))
+            .collect();
         #[link(name = "shell32")]
         unsafe extern "system" {
-            fn ShellExecuteW(hwnd: *mut std::ffi::c_void, operation: *const u16, file: *const u16,
-                parameters: *const u16, directory: *const u16, show_command: i32) -> isize;
+            fn ShellExecuteW(
+                hwnd: *mut std::ffi::c_void,
+                operation: *const u16,
+                file: *const u16,
+                parameters: *const u16,
+                directory: *const u16,
+                show_command: i32,
+            ) -> isize;
         }
-        let result = unsafe { ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), target.as_ptr(),
-            std::ptr::null(), std::ptr::null(), 1) };
-        if result <= 32 { return Err("Could not open the system browser".to_owned()); }
+        let result = unsafe {
+            ShellExecuteW(
+                std::ptr::null_mut(),
+                verb.as_ptr(),
+                target.as_ptr(),
+                std::ptr::null(),
+                std::ptr::null(),
+                1,
+            )
+        };
+        if result <= 32 {
+            return Err("Could not open the system browser".to_owned());
+        }
         return Ok(());
     }
     #[cfg(not(target_os = "windows"))]
@@ -815,8 +1089,15 @@ pub fn run() {
         .setup(|app| {
             let app_data_dir = app.path().app_data_dir()?;
             let resource_dir = app.path().resource_dir()?;
-            let backend = BackendRuntime::start(&app_data_dir, &resource_dir)
-                .map_err(|error| io::Error::new(io::ErrorKind::Other, error))?;
+            let backend = BackendRuntime::start(&app_data_dir, &resource_dir).map_err(|error| {
+                let diagnostic_path = app_data_dir.join("backend-startup-error.txt");
+                let _ = fs::write(&diagnostic_path, format!("{error}\n"));
+                eprintln!(
+                    "Kardo backend startup failed; details saved to {}",
+                    diagnostic_path.display()
+                );
+                io::Error::new(io::ErrorKind::Other, error)
+            })?;
             app.manage(backend);
             Ok(())
         })
@@ -1012,20 +1293,21 @@ pub fn run_gui_lifecycle_probe(data_dir: PathBuf, result_path: PathBuf) -> i32 {
     std::env::set_var("KARDO_GUI_LIFECYCLE_TRACE", &trace_path);
     let _ = write_gui_lifecycle_probe_phase(&trace_path, "probe_entry", None);
     let mut context = tauri::generate_context!();
-    if !context.config().app.windows.iter().any(|window| window.label == "main") {
-        let _ = write_gui_lifecycle_probe_phase(
-            &trace_path,
-            "main_window_config_missing",
-            None,
-        );
+    if !context
+        .config()
+        .app
+        .windows
+        .iter()
+        .any(|window| window.label == "main")
+    {
+        let _ = write_gui_lifecycle_probe_phase(&trace_path, "main_window_config_missing", None);
         return 4;
     }
 
     let backend_pid = Arc::new(Mutex::new(None));
     let backend_exit_observer: Arc<Mutex<Option<Arc<Mutex<Option<i32>>>>>> =
         Arc::new(Mutex::new(None));
-    let stdin_shutdown_observer: Arc<Mutex<Option<Arc<AtomicBool>>>> =
-        Arc::new(Mutex::new(None));
+    let stdin_shutdown_observer: Arc<Mutex<Option<Arc<AtomicBool>>>> = Arc::new(Mutex::new(None));
     let setup_completed = Arc::new(AtomicBool::new(false));
     let window_close_requested = Arc::new(AtomicBool::new(false));
     let window_close_call_succeeded = Arc::new(AtomicBool::new(false));
@@ -1054,19 +1336,12 @@ pub fn run_gui_lifecycle_probe(data_dir: PathBuf, result_path: PathBuf) -> i32 {
 
     let builder = tauri::Builder::default()
         .setup(move |app| {
-            let _ = write_gui_lifecycle_probe_phase(
-                &setup_trace_path,
-                "tauri_setup_started",
-                None,
-            );
+            let _ = write_gui_lifecycle_probe_phase(&setup_trace_path, "tauri_setup_started", None);
             let app_handle = app.handle().clone();
             let watchdog_trace_path = setup_trace_path.clone();
             let watchdog_triggered_flag = Arc::clone(&setup_watchdog_triggered);
             thread::spawn(move || {
-                if exit_event_rx
-                    .recv_timeout(Duration::from_secs(30))
-                    .is_err()
-                {
+                if exit_event_rx.recv_timeout(Duration::from_secs(30)).is_err() {
                     watchdog_triggered_flag.store(true, Ordering::SeqCst);
                     let _ = write_gui_lifecycle_probe_phase(
                         &watchdog_trace_path,
@@ -1112,10 +1387,8 @@ pub fn run_gui_lifecycle_probe(data_dir: PathBuf, result_path: PathBuf) -> i32 {
                     return Ok(());
                 }
             };
-            setup_webview_profile_created_flag.store(
-                setup_webview_profile_path.is_dir(),
-                Ordering::SeqCst,
-            );
+            setup_webview_profile_created_flag
+                .store(setup_webview_profile_path.is_dir(), Ordering::SeqCst);
 
             let _ = write_gui_lifecycle_probe_phase(
                 &setup_trace_path,
@@ -1170,8 +1443,10 @@ pub fn run_gui_lifecycle_probe(data_dir: PathBuf, result_path: PathBuf) -> i32 {
             thread::spawn(move || {
                 let navigation_deadline = Instant::now() + Duration::from_secs(10);
                 while Instant::now() < navigation_deadline {
-                    let navigation_ready = fs::read_to_string(&close_trace_path)
-                        .is_ok_and(|trace| trace.contains("\"phase\":\"tauri_created_window_lookup_succeeded\""));
+                    let navigation_ready =
+                        fs::read_to_string(&close_trace_path).is_ok_and(|trace| {
+                            trace.contains("\"phase\":\"tauri_created_window_lookup_succeeded\"")
+                        });
                     if navigation_ready {
                         break;
                     }
@@ -1208,23 +1483,19 @@ pub fn run_gui_lifecycle_probe(data_dir: PathBuf, result_path: PathBuf) -> i32 {
             });
 
             setup_completed_flag.store(true, Ordering::SeqCst);
-            let _ = write_gui_lifecycle_probe_phase(
-                &setup_trace_path,
-                "tauri_setup_completed",
-                None,
-            );
+            let _ =
+                write_gui_lifecycle_probe_phase(&setup_trace_path, "tauri_setup_completed", None);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![backend_health]);
 
-    context.config_mut().app.app_directories_override = Some(
-        tauri::utils::config::AppDirectoriesOverride::Directories(
+    context.config_mut().app.app_directories_override =
+        Some(tauri::utils::config::AppDirectoriesOverride::Directories(
             tauri::utils::config::AppDirectoryOverrides {
                 local_data: Some(webview_user_data_dir.clone()),
                 ..Default::default()
             },
-        ),
-    );
+        ));
 
     let app = match builder.build(context) {
         Ok(app) => app,
@@ -1253,31 +1524,25 @@ pub fn run_gui_lifecycle_probe(data_dir: PathBuf, result_path: PathBuf) -> i32 {
                 backend.shutdown();
             }
             exit_seen.store(true, Ordering::SeqCst);
-            let _ = write_gui_lifecycle_probe_phase(
-                &run_event_trace_path,
-                "run_event_exit",
-                None,
-            );
+            let _ = write_gui_lifecycle_probe_phase(&run_event_trace_path, "run_event_exit", None);
             let _ = exit_event_tx.send(());
 
             let watchdog_finished = watchdog_done_rx
                 .recv_timeout(Duration::from_secs(3))
                 .is_ok();
-            let close_worker_finished = close_done_rx
-                .recv_timeout(Duration::from_secs(3))
-                .is_ok();
+            let close_worker_finished = close_done_rx.recv_timeout(Duration::from_secs(3)).is_ok();
             let trace_contents = fs::read_to_string(&run_event_trace_path).unwrap_or_default();
             // Tauri's Ready/setup callback runs only after configured windows are built.
             // Wry waits for each AddScript completion and propagates callback errors before
             // returning, so finding the configured window here proves registration passed.
-            let webview_document_scripts_ready = trace_contents
-                .contains("\"phase\":\"tauri_created_window_lookup_succeeded\"");
+            let webview_document_scripts_ready =
+                trace_contents.contains("\"phase\":\"tauri_created_window_lookup_succeeded\"");
             let exit_code_observer = backend_exit_observer
                 .lock()
                 .ok()
                 .and_then(|observer| observer.clone());
-            let backend_exit_code = exit_code_observer
-                .and_then(|observer| observer.lock().ok().and_then(|code| *code));
+            let backend_exit_code =
+                exit_code_observer.and_then(|observer| observer.lock().ok().and_then(|code| *code));
             let pid = backend_pid.lock().ok().and_then(|pid| *pid);
             let backend_pid_absent = pid.and_then(gui_lifecycle_probe_pid_absent);
             let shutdown_sent_flag = stdin_shutdown_observer
@@ -1291,8 +1556,7 @@ pub fn run_gui_lifecycle_probe(data_dir: PathBuf, result_path: PathBuf) -> i32 {
             let exited = run_event_exit.load(Ordering::SeqCst);
             let watchdog = watchdog_triggered.load(Ordering::SeqCst);
             let setup_ok = setup_completed.load(Ordering::SeqCst);
-            let webview_profile_created =
-                setup_webview_profile_created.load(Ordering::SeqCst);
+            let webview_profile_created = setup_webview_profile_created.load(Ordering::SeqCst);
             let passed = webview_profile_created
                 && setup_ok
                 && window_close_requested.load(Ordering::SeqCst)
@@ -1329,7 +1593,10 @@ pub fn run_gui_lifecycle_probe(data_dir: PathBuf, result_path: PathBuf) -> i32 {
                 eprintln!("GUI lifecycle probe could not write its result report.");
                 return;
             }
-            println!("{}", serde_json::to_string(&report).unwrap_or_else(|_| "{}".to_owned()));
+            println!(
+                "{}",
+                serde_json::to_string(&report).unwrap_or_else(|_| "{}".to_owned())
+            );
         }
     });
     unreachable!("Tao App::run terminates the process after the event loop exits")
@@ -1337,7 +1604,8 @@ pub fn run_gui_lifecycle_probe(data_dir: PathBuf, result_path: PathBuf) -> i32 {
 
 #[cfg(test)]
 mod backend_runtime_integration_tests {
-    use super::BackendRuntime;
+    use super::{verify_backend_sha256, BackendRuntime};
+    use sha2::Digest;
     use std::fs;
     use std::io::Write;
     use std::path::PathBuf;
@@ -1374,6 +1642,49 @@ mod backend_runtime_integration_tests {
     }
 
     #[test]
+    fn packaged_backend_hash_accepts_exact_bytes_and_rejects_tampering() {
+        let data_dir = TemporaryDataDir::new();
+        let path = data_dir.0.join("kardo-backend.exe");
+        fs::write(&path, b"expected packaged backend bytes").unwrap();
+        let expected = format!(
+            "{:x}",
+            sha2::Sha256::digest(b"expected packaged backend bytes")
+        );
+        assert!(verify_backend_sha256(&path, &expected).is_ok());
+
+        fs::write(&path, b"tampered backend bytes").unwrap();
+        let error = verify_backend_sha256(&path, &expected).unwrap_err();
+        assert!(error.contains("SHA-256 mismatch"));
+    }
+
+    #[test]
+    fn backend_lifecycle_record_preserves_exit_and_shutdown_facts() {
+        let data_dir = TemporaryDataDir::new();
+        let path = data_dir.0.join("backend-lifecycle.jsonl");
+        super::write_backend_lifecycle_record(&path, 4321, true, Some(0), false);
+
+        let line = fs::read_to_string(path).unwrap();
+        assert_eq!(line.lines().count(), 1);
+        let record: serde_json::Value = serde_json::from_str(line.trim()).unwrap();
+        assert_eq!(record["pid"], 4321);
+        assert_eq!(record["shutdown_stdin_sent"], true);
+        assert_eq!(record["forced"], false);
+        assert_eq!(record["exit_code"], 0);
+        assert!(record.get("token").is_none());
+    }
+
+    #[cfg(not(debug_assertions))]
+    #[test]
+    fn release_embeds_the_current_packaged_backend_hash() {
+        let backend = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../backend/build/frozen-backend/kardo-backend.exe");
+        let expected = env!("KARDO_BACKEND_SHA256");
+        verify_backend_sha256(&backend, expected)
+            .expect("release desktop must embed the hash of its packaged backend");
+        println!("KARDO_BACKEND_SHA256={expected}");
+    }
+
+    #[test]
     fn backend_runtime_authenticates_health_and_shuts_down_cleanly() {
         let data_dir = TemporaryDataDir::new();
         let runtime = BackendRuntime::start(&data_dir.0, &data_dir.0)
@@ -1404,7 +1715,10 @@ mod backend_runtime_integration_tests {
         assert_eq!(health.schema_version, 2);
 
         {
-            let mut stdin = runtime.stdin.lock().expect("backend stdin lock must be available");
+            let mut stdin = runtime
+                .stdin
+                .lock()
+                .expect("backend stdin lock must be available");
             writeln!(stdin, "shutdown").expect("shutdown command should be sent over stdin");
             stdin.flush().expect("shutdown command should be flushed");
         }
@@ -1428,5 +1742,4 @@ mod backend_runtime_integration_tests {
         };
         assert_eq!(exit_status.code(), Some(0));
     }
-
 }

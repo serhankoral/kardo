@@ -1,0 +1,8 @@
+﻿verified_utc=2026-11-17T21:14:31Z
+command=cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml --check
+cargo=cargo 1.99.1 (5f94df478 2026-08-27)
+rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13)
+exit_code=0
+stdout_stderr=
+targeted_build_rs_rustfmt_exit_code=0
+targeted_build_rs_output=

@@ -1,0 +1,6 @@
+observed_utc=2026-11-17T21:04:33.1267440Z
+process_id=5256
+window_title=Dosya Aç - Güvenlik Uyarısı
+window_rect=374,130,854,481
+show_window=True foreground=False print_window=True
+cancel_close_posted=True pid=5256 title=Dosya Aç - Güvenlik Uyarısı run_clicked=false

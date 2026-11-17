@@ -1,0 +1,2 @@
+check_utc=2026-11-17T21:07:06.8489577Z
+log=Microsoft-Windows-SmartScreen/Debug enabled=False records=

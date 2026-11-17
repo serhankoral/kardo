@@ -1,0 +1,10 @@
+observed_utc=2026-11-17T21:01:48.1461270Z
+guest=Microsoft Windows 11 Enterprise build=26100 user=8FDF752E-8B2E-4\WDAGUtilityAccount
+SAC_VerifiedAndReputablePolicyState=2
+SmartScreen_ExplorerPolicy_EnableSmartScreen=not-configured
+SmartScreen_ExplorerPolicy_ShellSmartScreenLevel=not-configured
+SmartScreen_ExplorerPreference=not-configured
+SmartScreen_AppHost_EnableWebContentEvaluation=not-configured
+EdgePolicy_SmartScreenEnabled=not-configured
+EdgePolicy_SmartScreenPuaEnabled=not-configured
+Defender_SmartAppControlState=

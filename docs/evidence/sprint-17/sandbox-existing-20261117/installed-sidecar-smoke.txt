@@ -1,0 +1,27 @@
+Traceback (most recent call last):
+  File "asyncio\runners.py", line 195, in run
+  File "asyncio\runners.py", line 118, in run
+  File "asyncio\base_events.py", line 691, in run_until_complete
+  File "kardo_backend\__main__.py", line 49, in serve
+IndexError: tuple index out of range
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "starlette\routing.py", line 668, in lifespan
+  File "fastapi\telemetry\_runtime.py", line 214, in wrapped_receive
+  File "uvicorn\lifespan\on.py", line 137, in receive
+  File "asyncio\queues.py", line 158, in get
+asyncio.exceptions.CancelledError
+
+Traceback (most recent call last):
+  File "backend_entry.py", line 5, in <module>
+  File "kardo_backend\__main__.py", line 22, in main
+  File "asyncio\runners.py", line 195, in run
+  File "asyncio\runners.py", line 118, in run
+  File "asyncio\base_events.py", line 691, in run_until_complete
+  File "kardo_backend\__main__.py", line 49, in serve
+IndexError: tuple index out of range
+[PYI-1552:ERROR] Failed to execute script 'backend_entry' due to unhandled exception!
+exit_nonzero
+INFO: No tasks are running which match the specified criteria.

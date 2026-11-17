@@ -1,0 +1,4 @@
+LaunchUtc=2026-11-17T18:09:09.7852113Z
+Path=C:\Users\WDAGUtilityAccount\Downloads\kardo-extracted\Kardo-Setup-x64.exe
+Result=Invoke-Item returned
+InstallerProcesses={"ProcessName":"Kardo-Setup-x64","Id":6124,"MainWindowTitle":"Kardo Setup "}

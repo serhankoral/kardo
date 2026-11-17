@@ -1,0 +1,50 @@
+Upgrade test start Sal 17.11.2026 22:02:59,99
+version_before=
+
+HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Uninstall\Kardo
+    DisplayVersion    REG_SZ    0.1.0
+
+db_before=
+SHA256 hash of C:\Users\WDAGUtilityAccount\AppData\Roaming\app.kardo.desktop\kardo.sqlite3:
+32daed568807fa162d9a15562a427f8b96f7133dcfbde35209bc424c007c727a
+CertUtil: -hashfile command completed successfully.
+marker_before=
+absent
+version_after=
+
+HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Uninstall\Kardo
+    DisplayVersion    REG_SZ    0.1.1
+
+install_files=
+ Volume in drive C has no label.
+ Volume Serial Number is FA24-BF51
+
+ Directory of C:\Users\WDAGUtilityAccount\AppData\Local\Kardo
+
+17.11.2026  21:09    <DIR>          .
+17.11.2026  21:09    <DIR>          ..
+17.11.2026  15:05        16.798.302 kardo-backend.exe
+17.11.2026  22:01        10.984.960 kardo-desktop.exe
+17.11.2026  22:03            79.232 uninstall.exe
+               3 File(s)     27.862.494 bytes
+               2 Dir(s)  81.997.484.032 bytes free
+backend_hash=
+SHA256 hash of C:\Users\WDAGUtilityAccount\AppData\Local\Kardo\kardo-backend.exe:
+1e05741bd2fbd67042302ad271369155b70b43d15bc01e24976f7c588db5316f
+CertUtil: -hashfile command completed successfully.
+marker_after_upgrade=
+SPRINT17_TEST_ONLY
+db_after_upgrade=
+SHA256 hash of C:\Users\WDAGUtilityAccount\AppData\Roaming\app.kardo.desktop\kardo.sqlite3:
+32daed568807fa162d9a15562a427f8b96f7133dcfbde35209bc424c007c727a
+CertUtil: -hashfile command completed successfully.
+launch_app=
+
+Image Name                     PID Session Name        Session#    Mem Usage
+========================= ======== ================ =========== ============
+kardo-desktop.exe             6944 31C5CE94259D4006           1     22.208 K
+INFO: No tasks are running which match the specified criteria.
+processes_after_close=
+INFO: No tasks are running which match the specified criteria.
+INFO: No tasks are running which match the specified criteria.
+Upgrade test end Sal 17.11.2026 22:03:07,51

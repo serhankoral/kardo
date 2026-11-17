@@ -336,3 +336,7 @@ Re-read the required acceptance statement and this task's latest acceptance matr
 The separate monetary field is UNKNOWN when the provider reports `free_or_unpriced`; actual invoice data is not a mandatory condition. The mandatory behavior is to distinguish reported versus estimated usage/cost and show unknowns honestly. Generic semantic accuracy when a user declares no expected result is likewise not a mandatory criterion; the declared-artifact contract has live byte/hash verification. These are recorded product limitations, not hidden PASS claims.
 
 **Sprint 16B: COMPLETED (2026-11-17).** Sprint 17 remains BLOCKED by Sprint 16A's isolated Windows 11 SmartScreen/MOTW requirement.
+
+## Current dependency gate - 2026-11-17
+
+Sprint 16A remains BLOCKED: a real Sandbox guest is available, but the Private GitHub Actions artifact cannot be fetched by guest Edge until GitHub authentication is completed there. Do not start Sprint 17. Sprint 16B remains COMPLETED as previously recorded.

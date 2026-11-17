@@ -1,0 +1,6 @@
+Uninstall start Sal 17.11.2026 22:08:32,27
+INFO: No tasks are running which match the specified criteria.
+INFO: No tasks are running which match the specified criteria.
+SHA256 hash of C:\Users\WDAGUtilityAccount\AppData\Roaming\app.kardo.desktop\kardo.sqlite3:
+992d61e8353606b4233caeb23621da3ce37bfac51058dce07d26cc4e38bc771a
+CertUtil: -hashfile command completed successfully.

@@ -1,0 +1,24 @@
+start_utc=2026-11-17T20:16:32.5716328Z
+identity=8FDF752E-8B2E-4\WDAGUtilityAccount os=Microsoft Windows 11 Enterprise build=26100
+clean_baseline install_dir_exists=True appdata_exists=True uninstall_registry_exists=True kardo_process_count=0
+result=FAIL error=Sandbox profile is not clean
+end_utc=2026-11-17T20:16:33.3313099Z
+start_utc=2026-11-17T20:18:28.2626046Z
+identity=8FDF752E-8B2E-4\WDAGUtilityAccount os=Microsoft Windows 11 Enterprise build=26100
+clean_baseline install_dir_exists=False appdata_exists=False uninstall_registry_exists=False kardo_process_count=0
+installer_sha256=F844CCF38C2325BF081D7233DF3B764997736A4D9DA674FA03A8F8554E184E42 expected=F844CCF38C2325BF081D7233DF3B764997736A4D9DA674FA03A8F8554E184E42 motw=not-tested-shared-folder
+installer_pid=7872 installer_exit_code=0 forced=false
+installed_version=0.1.1 desktop_exists=True sidecar_exists=True
+desktop_started_pid=7980 creation_utc=2026-11-17T20:18:35.5141218Z
+process_start pid=7980 parent_pid=7732 image=kardo-desktop.exe creation=2026-11-17T20:18:35.5141210Z
+process_start pid=7280 parent_pid=7980 image=kardo-backend.exe creation=2026-11-17T20:18:36.8550830Z
+process_start pid=5172 parent_pid=7280 image=kardo-backend.exe creation=2026-11-17T20:18:37.3384130Z
+screenshot=final-clean-first-run-gui.png captured=true
+graceful_close_accepted=True forced=false
+process_count_remaining=0 forced=false
+backend_lifecycle_lines=1
+backend_record={"exit_code":0,"forced":false,"pid":7280,"shutdown_stdin_sent":true,"timestamp_unix_ms":1794946723598}
+backend_exit_code=0 backend_pid=7280 shutdown_stdin_sent=True forced=False
+appdata_exists=True database_exists=True
+result=PASS
+end_utc=2026-11-17T20:18:44.0491749Z

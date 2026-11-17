@@ -37,9 +37,10 @@ KARDO, Codex CLI/App Server'ın yerine yeni bir harness geliştirmek **değil**,
 | Sprint 14 | COMPLETED | Task event log, service error rendering, keyboard operation, 742 px layout and fail-closed approval state verified in the real Tauri UI; see `tasks/SPRINT-14.md` |
 | Sprint 15 | COMPLETED | Optional official Gemini Notebook read-only OAuth connector implemented and fixture/UI verified; live user OAuth remains NOT TESTED; see `tasks/SPRINT-15.md` |
 | Sprint 16 | COMPLETED (2026-11-16) | 89 backend tests, integration/load budgets PASS; npm audit 0 vulnerabilities; RustSec has two documented GTK/Linux-only warnings absent from Windows x64 graph; see `tasks/SPRINT-16.md` |
-| Sprint 16A | BLOCKED | Hosted build and artifact/source integrity PASS. SmartScreen/MOTW must be tested in an isolated Windows 11 guest; current user is not elevated, Hyper-V VM queries are Access Denied, and Windows Sandbox cannot be enabled here. See `tasks/SPRINT-16A-WINDOWS-BUILD-RUNNER.md`. |
+| Sprint 16A | COMPLETED (2026-11-17) | Hosted build/source integrity PASS; authenticated Edge Sandbox download matched the manifest SHA-256, ZIP and extracted EXE both carried ZoneId=3, and normal Shell launch showed no warning/block. SAC was Evaluation, not Enforcement. Evidence: `tasks/SPRINT-16A-WINDOWS-BUILD-RUNNER.md` and `docs/evidence/sprint-16a/sandbox-wsb-cli-20261117/`. |
 | Sprint 16B | COMPLETED (2026-11-17 closure review) | Required executor, cancellation, result, usage-provenance, GUI, migration, and test criteria have PASS evidence. Exact provider billing is an allowed UNKNOWN data result; general semantic correctness without declared expected outputs is a documented product limit. See `tasks/SPRINT-16B-AI-PROMPT-ORCHESTRATOR.md`. |
-| Sprint 17 | BLOCKED | Depends on Sprint 16A acceptance. Do not begin until the isolated Windows 11 SmartScreen/MOTW test passes. |
+| Sprint 17 | COMPLETED (2026-11-18) | Installer/sidecar lifecycle, clean profile, backend shutdown, SBOM inventory, pinned rustfmt and current test package Edge HTTPS/MOTW/default-security observation passed. The unsigned publisher dialog was canceled; SAC was Evaluation. SmartScreen Enforcement/reputation-specific UI is not claimed. See `tasks/SPRINT-17.md`. |
+| Sprint 18 | IN_PROGRESS (2026-11-18) | Final clean Windows acceptance and release readiness; execute only user-configured OAuth/provider scenarios when credentials are supplied, preserve UNKNOWN for unavailable external evidence. See `tasks/SPRINT-18.md`. |
 | Wry eski callback takılmasının kök nedeni | UNKNOWN | Son denemede tekrar oluşmadı |
 | Backend kapanışı | PASS | `shutdown`, `forced=false`, exit 0; süreç ağacı son probe'da doğrulandı |
 | Kurulum EXE / tüm sonraki sprintler | Henüz teslim edildiğine dair kanıt yok | Plan/hedef |
@@ -594,3 +595,27 @@ Hosted run 44112905907 passed and its downloaded installer hash/size matched the
 ## Hosted CI/source fingerprint verified - 2026-11-17
 
 Run 44117365174 passed and the downloaded installer's SHA-256/size matched its manifest. Manifest commit and Git-blob source digest matched local `ceb9da5` across 93 tracked source files. Two Tauri-generated schemas changed after build and are explicitly listed in manifest status; the fingerprint uses committed Git blobs. Sprint 16A CI/artifact criterion is PASS, but Sprint 16A stays IN_PROGRESS because SmartScreen/MOTW is UNKNOWN. Sprint 16B remains IN_PROGRESS and Sprint 17 BLOCKED.
+
+## Sprint 17 installer verification update - 2026-11-17
+
+Sprint 17 remains IN_PROGRESS. Release sidecar SHA-256 verification is implemented and targeted tests pass. Windows Sandbox upgrade, rollback, and uninstall outcomes preserved the test database and marker. A process snapshot observed the GUI and packaged backend processes; graceful app close left no matching process. Clean-profile installation, repair, backend process exit-code proof, current-package MOTW/security behavior, and SBOM/license inventory remain UNKNOWN. See `tasks/SPRINT-17.md` for the acceptance matrix and `docs/progress.md` for commands/results. Sprint 18 has not started.
+
+Sprint 17 repair follow-up - 2026-11-17
+
+Sprint 17 repair outcome is PASS: NSIS `/UPDATE` restored a temporarily isolated packaged sidecar, with database hash and marker retained. Installer exit code, clean-profile install, backend exit code, and current-package MOTW remain UNKNOWN; Sprint 17 stays IN_PROGRESS.
+
+## 2026-11-17 Sprint 17 current evidence checkpoint
+
+Sprint 16A and 16B remain COMPLETED; Sprint 17 IN_PROGRESS; Sprint 18 NOT STARTED. Latest task matrix is authoritative in `tasks/SPRINT-17.md`.
+
+Current test-only 0.1.1 candidate passed clean Windows 11 Sandbox install, GUI/backend startup, normal window close, actual managed backend exit code 0 with stdin shutdown and `forced=false`, and final Kardo process absence. Installer identity/hash: `Kardo-test-0.1.1-jsonl.exe`, 19,238,742 bytes, SHA-256 `F844CCF38C2325BF081D7233DF3B764997736A4D9DA674FA03A8F8554E184E42`, source HEAD `c273ed9cb07ea0fb52e17f511ce3f3c87f59f742`, dirty source fingerprint `0dde50a007954eecae6148d46615b3a1555a825b7d1323f2014bb5cfb2a04c3b`. Evidence: `docs/evidence/sprint-17/sandbox-clean-20261117/`.
+
+SBOM/license inventory and reproducibility PASS with five BOMs / 413 components / zero unknown license metadata; full license text bundle/legal review remains UNKNOWN. `cargo fmt --check` FAILS on pre-existing `src/lib.rs` formatting differences; new shutdown code has no rustfmt diff and `build.rs` check passes. Current test package HTTPS Edge/MOTW/SmartScreen/SAC test is BLOCKED/UNKNOWN; do not reuse prior 16A artifact results.
+
+No commit/push/release. Preserve `dist/Kardo-Setup-x64.exe` hash `FA56C1541A106EFC868889C81D62C1A62064D9BA6FAD232F3CC850400D556A57`. All prior overwritten release outputs restored and hash-verified. Sprint 18 stays NOT STARTED until Sprint 17 mandatory criteria pass.
+
+## Sprint 17 temporary artifact status - 2026-11-17
+
+Private Actions artifact run `44171085929` passed hash/size validation and uploaded the exact existing test installer. Private temporary branch commit `757aacaaf9741c93d4bee3c6265bebcb585ec892` includes only the test package, identity manifest, and upload workflow; `main` remains unchanged. Host-side download hash matched.
+
+Sandbox Edge is at GitHub signed-out 404 for the private artifact; user sign-in is required before Edge/MOTW/SAC acceptance can be completed. `cargo fmt --check` now PASS after formatting only `src/lib.rs` and `build.rs`. Sprint 17 stays IN_PROGRESS; Sprint 18 NOT STARTED. No production release or `dist` change.

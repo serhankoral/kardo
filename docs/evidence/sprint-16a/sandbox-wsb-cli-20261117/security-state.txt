@@ -1,0 +1,8 @@
+OS=Microsoft Windows 11 Enterprise 26100
+SAC=2
+PolicyEnableSmartScreen=
+PolicyShellSmartScreenLevel=
+HKLM_SmartScreenEnabled=
+HKCU_SmartScreenEnabled=
+EnableWebContentEvaluation=
+DeviceGuard={"VirtualizationBasedSecurityStatus":2,"SecurityServicesConfigured":[0],"SecurityServicesRunning":[1],"CodeIntegrityPolicyEnforcementStatus":2,"UsermodeCodeIntegrityPolicyEnforcementStatus":1}

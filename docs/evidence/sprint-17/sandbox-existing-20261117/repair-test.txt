@@ -1,0 +1,20 @@
+repair_start=Sal 17.11.2026 22:24:20,89
+db_before=
+SHA256 hash of C:\Users\WDAGUtilityAccount\AppData\Roaming\app.kardo.desktop\kardo.sqlite3:
+c06ed36506cf5b90530fcc1e4542cc32a1adaf7011469c3f8f57a7efa07a5716
+CertUtil: -hashfile command completed successfully.
+marker_before=
+SPRINT17_TEST_ONLY
+sidecar_after=
+SHA256 hash of C:\Users\WDAGUtilityAccount\AppData\Local\Kardo\kardo-backend.exe:
+1e05741bd2fbd67042302ad271369155b70b43d15bc01e24976f7c588db5316f
+CertUtil: -hashfile command completed successfully.
+db_after=
+SHA256 hash of C:\Users\WDAGUtilityAccount\AppData\Roaming\app.kardo.desktop\kardo.sqlite3:
+c06ed36506cf5b90530fcc1e4542cc32a1adaf7011469c3f8f57a7efa07a5716
+CertUtil: -hashfile command completed successfully.
+marker_after=
+SPRINT17_TEST_ONLY
+app_processes_after=
+INFO: No tasks are running which match the specified criteria.
+repair_end=Sal 17.11.2026 22:24:24,21

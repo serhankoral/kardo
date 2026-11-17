@@ -1,0 +1,4 @@
+CloseMainWindowAccepted=True
+KardoExitedNaturally=True
+KardoExitCode=
+RemainingKardoProcesses=
