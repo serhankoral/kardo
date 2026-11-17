@@ -316,3 +316,9 @@ Next: review staged diff and secret scan; run workflow-specific static validatio
 The hosted workflow succeeded on `18a41c51f5b2146da0d3586a354eb8c897936edb`. Downloaded artifact matched its manifest: installer 19,768,582 bytes, SHA-256 `0e2fef3cfd0a2d87f6be7c3d5765d3667ebc31a070bdb9eda8bcc363c141a04e`, `NotSigned`; manifest git_head matched the run and remote main. However `worktree_dirty=true` and the manifest's working-tree digest differed from the clean checkout, so exact clean source mapping remains UNKNOWN.
 
 The follow-up hashes tracked Git blobs at HEAD and records worktree status paths. Local manifest generation passed. Commit/push this focused integrity correction and inspect the next hosted manifest's dirty path list and source digest. Keep 16A open until the source caveat is resolved; SmartScreen/MOTW remains UNKNOWN. 16B evidence is unchanged and remains IN_PROGRESS; 17 remains BLOCKED.
+
+## Hosted CI run 5 acceptance evidence - 2026-11-17
+
+Run 44117365174 succeeded on `ceb9da5ee74409496439b9786f5132ee6ab282fb`. Its downloaded artifact was independently checked: installer 19,771,386 bytes, SHA-256 `a3f7898703dc68111c715f65ef888699415882dcc732a41ee48fee49a4c31753`, exactly matching manifest; Authenticode `NotSigned`. Manifest source HEAD and Git-blob source digest matched local commit (`3987ed16fd4d12ab75b59e4251b0b16fdef3595e1975d35d563d49c4dfd86b02`, 93 files). Tauri changed only the two generated schema files listed in manifest `worktree_status`; the source fingerprint uses committed Git blobs. Local Tauri NSIS build exited 0 without tracked changes.
+
+16A hosted CI and source/artifact integrity are PASS. SmartScreen/MOTW remains UNKNOWN pending isolated Windows 11 browser download. Keep Sprint 16A open until that criterion is evidenced. Sprint 16B remains open with actual provider billing and unasserted generic semantics still UNKNOWN. Sprint 17 remains BLOCKED.

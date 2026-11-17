@@ -55,3 +55,7 @@
 ## Artifact source mapping follow-up - 2026-11-17
 
 The uploaded installer from run 44112905907 matched the manifest hash/size and run commit. However, manifest `worktree_dirty=true` left the clean source mapping unresolved. The manifest generator now hashes tracked Git blobs at `HEAD` and records dirty worktree paths. After local diff/secret review, commit/push and run Hosted CI once more; inspect those paths before accepting source/artifact integrity. Sprint 16A stays open and Sprint 17 blocked until this and SmartScreen/MOTW evidence are resolved.
+
+## Hosted CI/source fingerprint evidence - 2026-11-17
+
+Run 44117365174 succeeded; the downloaded installer matched the manifest size/hash. Manifest HEAD and Git-blob source digest matched local `ceb9da5` (93 tracked files). Build-generated dirty paths are only the two Tauri schema files. CI/source artifact mapping is PASS. SmartScreen/MOTW is still UNKNOWN, so Sprint 16A stays open; 16B stays open; Sprint 17 blocked. No stable Release created.

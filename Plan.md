@@ -590,3 +590,7 @@ Second hosted run 44107926309 reached backend tests after all setup passed, then
 ## Artifact source mapping follow-up - 2026-11-17
 
 Hosted run 44112905907 passed and its downloaded installer hash/size matched the manifest and run commit, but the manifest reported a dirty worktree. A follow-up now computes source digest from tracked Git blobs at HEAD and records dirty paths. Verify this with a fresh hosted run before calling exact source mapping PASS; do not close Sprint 16A or start Sprint 17 meanwhile.
+
+## Hosted CI/source fingerprint verified - 2026-11-17
+
+Run 44117365174 passed and the downloaded installer's SHA-256/size matched its manifest. Manifest commit and Git-blob source digest matched local `ceb9da5` across 93 tracked source files. Two Tauri-generated schemas changed after build and are explicitly listed in manifest status; the fingerprint uses committed Git blobs. Sprint 16A CI/artifact criterion is PASS, but Sprint 16A stays IN_PROGRESS because SmartScreen/MOTW is UNKNOWN. Sprint 16B remains IN_PROGRESS and Sprint 17 BLOCKED.

@@ -101,3 +101,11 @@
 - Manifest had `worktree_dirty=true`, and its raw workspace source-tree digest differed from the clean local checkout. Therefore clean source-to-build mapping is **UNKNOWN** even though CI/artifact/hash verification passed.
 - Follow-up now hashes tracked Git blobs at `HEAD` and records dirty worktree paths so the next run can establish source commit identity and diagnose build mutations. Local manifest check passed; new Hosted CI required.
 - Sprint 16A remains IN_PROGRESS pending this integrity follow-up and a safe isolated Win11 MOTW test. Sprint 16B remains IN_PROGRESS; no 16B acceptance evidence was changed. Sprint 17 BLOCKED.
+
+## Hosted CI run 5 verified artifact - 2026-11-17
+
+- Run 44117365174 **SUCCESS** on `ceb9da5ee74409496439b9786f5132ee6ab282fb`; all workflow stages passed, including 120 backend tests and the artifact upload.
+- Downloaded installer SHA-256 `a3f7898703dc68111c715f65ef888699415882dcc732a41ee48fee49a4c31753`, size 19,771,386 bytes; both match the run's manifest. Installer signature: `NotSigned`.
+- Manifest HEAD matches the workflow commit. Git-blob digest `3987ed16fd4d12ab75b59e4251b0b16fdef3595e1975d35d563d49c4dfd86b02` matches local calculation for 93 tracked source files.
+- `worktree_status` names only Tauri-generated `gen/schemas/desktop-schema.json` and `windows-schema.json`; local targeted NSIS build succeeded and left tracked files clean. Source fingerprint is based on committed blobs so generated post-build files do not change the source identity.
+- Hosted CI/source-artifact acceptance **PASS**; SmartScreen/MOTW **UNKNOWN** (no isolated VM/browser test). Sprint 16A **IN_PROGRESS** until SmartScreen criterion; Sprint 16B **IN_PROGRESS** with existing UNKNOWN cost/semantics; Sprint 17 **BLOCKED**.
