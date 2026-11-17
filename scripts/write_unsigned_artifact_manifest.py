@@ -48,7 +48,7 @@ def sha256(path: Path) -> str:
 
 def source_files() -> list[Path]:
     result = subprocess.run(
-        ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", *SOURCE_PATHS],
+        ["git", "ls-files", "--cached", "-z", "--", *SOURCE_PATHS],
         cwd=ROOT,
         check=True,
         capture_output=True,
@@ -60,9 +60,15 @@ def source_tree_digest(files: list[Path]) -> str:
     digest = hashlib.sha256()
     for path in files:
         relative = path.relative_to(ROOT).as_posix().encode("utf-8")
+        blob = subprocess.run(
+            ["git", "show", f"HEAD:{relative.decode('utf-8')}"],
+            cwd=ROOT,
+            check=True,
+            capture_output=True,
+        ).stdout
         digest.update(relative)
         digest.update(b"\0")
-        digest.update(bytes.fromhex(sha256(path)))
+        digest.update(hashlib.sha256(blob).digest())
         digest.update(b"\n")
     return digest.hexdigest()
 
@@ -101,7 +107,7 @@ def main() -> int:
     unexpected = {name: status for name, status in signatures.items() if status != "NotSigned"}
     if unexpected:
         raise SystemExit(f"This manifest is for unsigned artifacts only; found: {unexpected}")
-    status = git_value("status", "--porcelain=v1")
+    status = git_value("status", "--porcelain=v1", "--untracked-files=all")
     head = git_value("rev-parse", "HEAD")
     manifest = {
         "manifest_version": 1,
@@ -110,7 +116,9 @@ def main() -> int:
         "source": {
             "git_head": head,
             "worktree_dirty": bool(status),
+            "worktree_status": status.splitlines(),
             "source_file_count": len(files),
+            "source_tree_sha256_basis": "git-blobs-at-HEAD",
             "source_tree_sha256": source_tree_digest(files),
         },
         "build_recipe_sha256": {

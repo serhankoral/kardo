@@ -586,3 +586,7 @@ Second hosted run 44107926309 reached backend tests after all setup passed, then
 - Run `44108834610` built the installer and passed signature/hash recording, but failed in manifest generation when the Python script called `powershell.exe`; artifact upload was skipped. Backend 120 tests, frozen backend smoke, frontend build, and Rust check passed.
 - Manifest generation now reads a strict three-artifact Authenticode status record created by the existing `pwsh` workflow step; malformed/incomplete status data fails closed. Local execution against the existing binaries passed and reported all three as `NotSigned`.
 - Next: stage-review and secret-scan the focused fix, commit/push under the user's explicit CI authorization, then inspect the next hosted run and verify its downloaded artifact against the manifest. Sprint 16A remains IN_PROGRESS until hosted integrity evidence and isolated Windows 11 SmartScreen/MOTW evidence exist; Sprint 16B remains IN_PROGRESS; Sprint 17 remains BLOCKED.
+
+## Artifact source mapping follow-up - 2026-11-17
+
+Hosted run 44112905907 passed and its downloaded installer hash/size matched the manifest and run commit, but the manifest reported a dirty worktree. A follow-up now computes source digest from tracked Git blobs at HEAD and records dirty paths. Verify this with a fresh hosted run before calling exact source mapping PASS; do not close Sprint 16A or start Sprint 17 meanwhile.

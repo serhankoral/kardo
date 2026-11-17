@@ -51,3 +51,7 @@
 - Run `44108834610` completed the backend suite, frozen backend smoke, frontend build, Rust check, NSIS package, and installer hash/signature check, but failed while the Python manifest script invoked `powershell.exe` to query Authenticode. The artifact upload was skipped.
 - The manifest now consumes a strict three-artifact Authenticode status JSON produced by the workflow's existing `pwsh` step. Missing/extra keys or non-string statuses fail closed; the manifest still requires every status to equal `NotSigned`.
 - Before a correction commit/push, run the local manifest path against the existing three binaries and inspect staged content for secrets. Then trigger a new hosted workflow. Keep 16A open until the hosted artifact and manifest are downloaded and their hashes/source identity are verified; SmartScreen/MOTW remains UNKNOWN without the isolated VM test.
+
+## Artifact source mapping follow-up - 2026-11-17
+
+The uploaded installer from run 44112905907 matched the manifest hash/size and run commit. However, manifest `worktree_dirty=true` left the clean source mapping unresolved. The manifest generator now hashes tracked Git blobs at `HEAD` and records dirty worktree paths. After local diff/secret review, commit/push and run Hosted CI once more; inspect those paths before accepting source/artifact integrity. Sprint 16A stays open and Sprint 17 blocked until this and SmartScreen/MOTW evidence are resolved.

@@ -93,3 +93,11 @@
 - Hosted acceptance remains **FAIL for run 3** pending the next run and downloaded artifact/manifest source+hash verification. The installer from run 3 was not uploaded.
 - SmartScreen/MOTW remains **UNKNOWN**: no isolated Windows 11 VM/browser download was available. No policy change or bypass.
 - Sprint 16A stays **IN_PROGRESS**; Sprint 17 stays **BLOCKED**.
+
+## Run 44112905907 and source mapping caveat - 2026-11-17
+
+- Workflow run `44112905907` succeeded on `18a41c51f5b2146da0d3586a354eb8c897936edb`; all 120 backend tests, frozen backend smoke, frontend, Rust, NSIS, signature/hash, manifest and artifact upload steps passed.
+- Downloaded artifact matched its manifest exactly: installer 19,768,582 bytes, SHA-256 `0e2fef3cfd0a2d87f6be7c3d5765d3667ebc31a070bdb9eda8bcc363c141a04e`, `NotSigned`. Manifest HEAD matched the run and `main`.
+- Manifest had `worktree_dirty=true`, and its raw workspace source-tree digest differed from the clean local checkout. Therefore clean source-to-build mapping is **UNKNOWN** even though CI/artifact/hash verification passed.
+- Follow-up now hashes tracked Git blobs at `HEAD` and records dirty worktree paths so the next run can establish source commit identity and diagnose build mutations. Local manifest check passed; new Hosted CI required.
+- Sprint 16A remains IN_PROGRESS pending this integrity follow-up and a safe isolated Win11 MOTW test. Sprint 16B remains IN_PROGRESS; no 16B acceptance evidence was changed. Sprint 17 BLOCKED.

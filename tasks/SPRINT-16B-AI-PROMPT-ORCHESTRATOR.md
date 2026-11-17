@@ -320,3 +320,7 @@ Sprint 16B remains **IN_PROGRESS** per current user direction pending explicit c
 ## Status after authorized CI bootstrap - 2026-11-17
 
 No Sprint 16B implementation or acceptance rerun was needed for the GitHub CI bootstrap. Retain the preceding evidence: executor lifecycle, cancellation/process cleanup, declared-result bytes/hash, live GUI workflow, and local OmniRoute usage reconciliation. Keep actual provider billing and unasserted generic task semantics UNKNOWN; Sprint 16B remains IN_PROGRESS and Sprint 17 BLOCKED. CI run 44108834610 is outside Sprint 16B's technical implementation and did not change its evidence.
+
+## Sprint state after Hosted CI artifact verification - 2026-11-17
+
+The GitHub transfer/CI work did not change Sprint 16B implementation or test evidence. Its recorded executor, cancellation/process cleanup, declared-result hash, GUI lifecycle, and local OmniRoute token reconciliation remain as documented above. Actual provider billing and unasserted generic semantics remain UNKNOWN; Sprint 16B stays IN_PROGRESS, Sprint 17 BLOCKED. The follow-up in Sprint 16A's manifest code is not evidence for any Sprint 16B criterion.
