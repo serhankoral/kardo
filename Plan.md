@@ -619,3 +619,9 @@ No commit/push/release. Preserve `dist/Kardo-Setup-x64.exe` hash `FA56C1541A106E
 Private Actions artifact run `44171085929` passed hash/size validation and uploaded the exact existing test installer. Private temporary branch commit `757aacaaf9741c93d4bee3c6265bebcb585ec892` includes only the test package, identity manifest, and upload workflow; `main` remains unchanged. Host-side download hash matched.
 
 Sandbox Edge is at GitHub signed-out 404 for the private artifact; user sign-in is required before Edge/MOTW/SAC acceptance can be completed. `cargo fmt --check` now PASS after formatting only `src/lib.rs` and `build.rs`. Sprint 17 stays IN_PROGRESS; Sprint 18 NOT STARTED. No production release or `dist` change.
+
+## Current execution checkpoint - 2026-11-18
+
+Sprint 16A and 16B are COMPLETED. Sprint 17 is COMPLETED after the required test-package Edge HTTPS/MOTW and default-security observation; see `tasks/SPRINT-17.md`. Sprint 18 is IN_PROGRESS; its online/offline, installed task/resume, memory persistence, user OAuth and real configured-provider acceptance remains incomplete as shown in `tasks/SPRINT-18.md`.
+
+The private GitHub `main` branch is at `3e6d7e4faeaa2a269963885062b168ca0bb5f2d1`, matching `origin/main`; repository visibility was verified PRIVATE. No stable Release was created. SmartScreen-specific reputation UI and SAC Enforcement were not observed or claimed; the Sandbox was SAC Evaluation and showed a generic unsigned-publisher Windows Shell warning, which was canceled without bypass.
