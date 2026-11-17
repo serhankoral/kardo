@@ -300,3 +300,6 @@ Next: final staged review, commit/push `main`, verify remote SHA/Private visibil
 ## Hosted CI correction checkpoint - 2026-11-17
 
 Initial hosted run 44107414091 failed at `Set up Python` with “3.12.14 ... not found for Windows 2025.” Checkout and Node setup passed; no build/test/artifact step executed. Official runner manifest lists stable Windows x64 3.12.10, so `.github/workflows/windows-unsigned-build.yml` now pins 3.12.10. Commit/push the focused correction and watch the new Actions run. Do not count run 1 as acceptance.
+## Hosted CI Windows path-test correction - 2026-11-17
+
+Run 44107926309 passed Windows toolchain setup and dependency install, then failed 2/120 backend tests. The failures compared `WorkspaceBoundary.resolve()` canonical output to the input temporary path's short alias; production containment still rejected traversal/symlink escapes. Updated only test expectations to use `boundary.root`; local security suite 11/11 passed. Commit/push this test-only correction and verify the next hosted run.

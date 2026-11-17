@@ -80,3 +80,8 @@
 
 - Run 44107414091 (`https://github.com/serhankoral/kardo/actions/runs/44107414091`) failed at `actions/setup-python`: requested `3.12.14` was absent from the Windows 2025 runner's published Python manifest; no backend test/build/package step ran.
 - The official `actions/python-versions` manifest lists stable Windows x64 Python 3.12.10 and no 3.12.14. Workflow was corrected to exact pinned `3.12.10`. A follow-up push is required before rerunning the hosted workflow. Do not count the failed run as CI acceptance.
+## Hosted CI run 2 failure and Windows path assertion fix - 2026-11-17
+
+- Run 44107926309 passed checkout, Node 26.13.1, Python 3.12.10, and backend dependency installation; backend suite ran 120 tests and failed exactly 2 `WorkspaceBoundaryTests` assertions. Remaining steps were skipped.
+- Root cause: `WorkspaceBoundary.__post_init__` canonicalizes its root with `Path.resolve(strict=True)`; Windows hosted runner returns `C:\Users\runneradmin\...`, while the original tempfile path used the short alias `C:\Users\RUNNER~1\...`. Security containment passed; only test expectations compared canonical output to the noncanonical input path.
+- Updated the two test expectations to use `boundary.root`, the canonical root under test. No production code changed. Local `test_security.py`: **11/11 PASS**. The corrected hosted suite still requires a new CI run.

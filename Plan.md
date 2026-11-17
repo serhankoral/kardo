@@ -578,3 +578,6 @@ Historical audit entry: task files `tasks/SPRINT-00.md` through `tasks/SPRINT-14
 ## Hosted CI correction in progress - 2026-11-17
 
 First run 44107414091 failed only at Python setup because `3.12.14` is absent from the Windows 2025 runner manifest. Official manifest exposes stable Windows x64 `3.12.10`; workflow is corrected to pin that exact version. Retry must run after a regular CI fix commit/push. Until it passes, Sprint 16A hosted build/artifact acceptance remains FAIL; no later job ran in run 1.
+## Hosted CI portability correction - 2026-11-17
+
+Second hosted run 44107926309 reached backend tests after all setup passed, then found 2 test-only failures: expected Windows tempfile paths retained an 8.3 alias while `WorkspaceBoundary` correctly returned a canonical path. The two expectations now use the boundary's canonical root. Local `test_security.py` passed 11/11. Re-run Hosted CI before accepting; no production path-security behavior was weakened.

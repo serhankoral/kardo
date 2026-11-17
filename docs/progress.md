@@ -952,3 +952,8 @@ Manifest digest correction: the final application-source tree digest is `37e1452
 
 - Initial push triggered Actions run `44107414091`: https://github.com/serhankoral/kardo/actions/runs/44107414091. It failed in 44 seconds at `Set up Python`: pinned `3.12.14` was not found for Windows 2025. Node setup and checkout passed; backend tests, build, Rust, installer, manifest and artifact upload did not run.
 - Official `actions/python-versions` manifest was queried. It lists stable Windows x64 Python `3.12.10` and no `3.12.14`. Workflow changed only `python-version` to the exact available stable patch `3.12.10`. Hosted CI remains FAIL for run 1; retry is pending a corrective commit/push.
+## Hosted CI run 2 and Windows test portability correction - 2026-11-17
+
+- Run 44107926309: https://github.com/serhankoral/kardo/actions/runs/44107926309. Toolchain setup and backend dependency install passed. Backend suite ran 120 tests; exactly two `WorkspaceBoundaryTests` failed, all later steps skipped.
+- Failure was test-only path representation: production `WorkspaceBoundary` resolves and stores a canonical root, while the assertion expected the temporary directory’s original 8.3 short path (`RUNNER~1`). The hosted runner resolved it as `runneradmin`; traversal containment assertions themselves were not failing.
+- Updated those two expected paths to use `boundary.root`. No production code changed. Targeted local `test_security.py` is **11/11 PASS**. A third hosted run is required; run 2 remains FAILED.

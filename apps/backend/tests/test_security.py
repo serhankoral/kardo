@@ -143,7 +143,7 @@ class WorkspaceBoundaryTests(unittest.TestCase):
             workspace.mkdir()
             outside.mkdir()
             boundary = WorkspaceBoundary(workspace)
-            self.assertEqual(boundary.resolve("src/new.py"), workspace / "src" / "new.py")
+            self.assertEqual(boundary.resolve("src/new.py"), boundary.root / "src" / "new.py")
             with self.assertRaises(SecurityError):
                 boundary.resolve("..\\outside\\secret.txt")
 
@@ -181,7 +181,7 @@ class WorkspaceBoundaryTests(unittest.TestCase):
             root.mkdir()
             (root / "file.txt").write_text("ok", encoding="utf-8")
             boundary = WorkspaceBoundary(root)
-            self.assertEqual(boundary.resolve("file.txt", must_exist=True), root / "file.txt")
+            self.assertEqual(boundary.resolve("file.txt", must_exist=True), boundary.root / "file.txt")
             with self.assertRaisesRegex(SecurityError, "path_outside_workspace_or_invalid"):
                 boundary.resolve("missing.txt", must_exist=True)
 
