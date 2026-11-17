@@ -296,3 +296,7 @@ Secret audit: Gitleaks 8.30.1 scanned three reachable commits and all Git-eligib
 Fixture/test changes only: `test_ai_orchestrator.py` 14/14 and `test_codex_adapter.py` 6/6. Initial targeted run failures due stale constructor/expected usage schema were fixed and documented in progress.
 
 Next: final staged review, commit/push `main`, verify remote SHA/Private visibility, then run `.github/workflows/windows-unsigned-build.yml` on GitHub. Do not create a Release. SmartScreen/MOTW still needs a safe isolated VM. Sprint 16A/16B remain IN_PROGRESS; Sprint 17 BLOCKED.
+
+## Hosted CI correction checkpoint - 2026-11-17
+
+Initial hosted run 44107414091 failed at `Set up Python` with “3.12.14 ... not found for Windows 2025.” Checkout and Node setup passed; no build/test/artifact step executed. Official runner manifest lists stable Windows x64 3.12.10, so `.github/workflows/windows-unsigned-build.yml` now pins 3.12.10. Commit/push the focused correction and watch the new Actions run. Do not count run 1 as acceptance.

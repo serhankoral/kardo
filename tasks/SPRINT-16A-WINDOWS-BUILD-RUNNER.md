@@ -76,3 +76,7 @@
 - Gitleaks history/worktree audit found only test-fixture false positives. A newly added key-shaped mock output was changed to an explicit placeholder; staged-diff secret scan is zero-findings. Build outputs, `.tools`, `dist`, credentials, DBs and logs are ignored.
 - Root README updated to current pre-release status. Targeted suites following the fixture edits: `test_ai_orchestrator.py` 14/14 PASS and `test_codex_adapter.py` 6/6 PASS.
 - Hosted CI is pending the first source push. After push, record workflow URL, result, artifact manifest/source identity, size and SHA-256. SmartScreen/MOTW remains UNKNOWN until tested in a safe isolated Windows 11 VM. Sprint 16A IN_PROGRESS; Sprint 17 BLOCKED.
+## Hosted CI first run - 2026-11-17
+
+- Run 44107414091 (`https://github.com/serhankoral/kardo/actions/runs/44107414091`) failed at `actions/setup-python`: requested `3.12.14` was absent from the Windows 2025 runner's published Python manifest; no backend test/build/package step ran.
+- The official `actions/python-versions` manifest lists stable Windows x64 Python 3.12.10 and no 3.12.14. Workflow was corrected to exact pinned `3.12.10`. A follow-up push is required before rerunning the hosted workflow. Do not count the failed run as CI acceptance.

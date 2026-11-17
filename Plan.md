@@ -575,3 +575,6 @@ Historical audit entry: task files `tasks/SPRINT-00.md` through `tasks/SPRINT-14
 - Root README was corrected from stale Sprint 00 wording to describe current implemented foundations, open sprint status, unsigned local installer, no release, and build/security limitations.
 - Targeted backend suites after test-fixture/schema updates: `test_ai_orchestrator.py` **14/14 PASS**; `test_codex_adapter.py` **6/6 PASS**. These changes do not alter production code.
 - Next: commit the audited source on `main`, push to the verified Private origin, confirm remote SHA/visibility, and run the Windows unsigned workflow. Do not create a stable Release. SmartScreen/MOTW remains UNKNOWN pending safe isolated Windows VM evidence.
+## Hosted CI correction in progress - 2026-11-17
+
+First run 44107414091 failed only at Python setup because `3.12.14` is absent from the Windows 2025 runner manifest. Official manifest exposes stable Windows x64 `3.12.10`; workflow is corrected to pin that exact version. Retry must run after a regular CI fix commit/push. Until it passes, Sprint 16A hosted build/artifact acceptance remains FAIL; no later job ran in run 1.

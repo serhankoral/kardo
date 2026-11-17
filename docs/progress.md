@@ -948,3 +948,7 @@ Manifest digest correction: the final application-source tree digest is `37e1452
 - Updated root README to current Sprint 16 status and unsigned/no-release limitations.
 - After test-contract fixes, `.venv/Scripts/python.exe -m unittest discover -s tests -p test_ai_orchestrator.py -v`: **14 passed**; `... -p test_codex_adapter.py -v`: **6 passed**. Initial run before fixture expectation updates had 3 constructor errors; second run after adding explicit estimate fields had 2 expected-JSON failures; final run after aligning those expected dictionaries passed. All failures and corrections remain visible in this record.
 - Hosted CI remains **NOT RUN** until the first source push. Sprint 16A remains IN_PROGRESS; SmartScreen/MOTW UNKNOWN (no safe VM verified). Sprint 16B remains IN_PROGRESS; Sprint 17 BLOCKED.
+## Hosted CI run 1 and targeted correction - 2026-11-17
+
+- Initial push triggered Actions run `44107414091`: https://github.com/serhankoral/kardo/actions/runs/44107414091. It failed in 44 seconds at `Set up Python`: pinned `3.12.14` was not found for Windows 2025. Node setup and checkout passed; backend tests, build, Rust, installer, manifest and artifact upload did not run.
+- Official `actions/python-versions` manifest was queried. It lists stable Windows x64 Python `3.12.10` and no `3.12.14`. Workflow changed only `python-version` to the exact available stable patch `3.12.10`. Hosted CI remains FAIL for run 1; retry is pending a corrective commit/push.
