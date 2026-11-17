@@ -1,6 +1,6 @@
 # Sprint 16A - Windows build runner and reproducible artifacts
 
-- **Status:** IN_PROGRESS (2026-11-17; user chose to defer code signing and first test an unsigned installer).
+- **Status:** BLOCKED (2026-11-17; Hosted CI/source-artifact PASS; isolated Windows 11 SmartScreen/MOTW test is unavailable to the current non-admin session).
 - **Goal:** Establish a reproducible Windows build lane. Do not acquire, request, or apply a signing certificate as part of this sprint.
 - **Dependencies:** Sprint 16 complete. Public source publication remains authorized only after API keys, credentials, user data, and local operational records are scrubbed.
 - **Work:** Pin a hosted Windows runner and toolchain; build/test from an audited source revision; produce the ordinary Tauri Windows installer when application and backend sidecar packaging are ready; record artifact hash and unsigned status. Keep validation jobs isolated from any future signing/release workflow.
@@ -109,3 +109,13 @@
 - Manifest HEAD matches the workflow commit. Git-blob digest `3987ed16fd4d12ab75b59e4251b0b16fdef3595e1975d35d563d49c4dfd86b02` matches local calculation for 93 tracked source files.
 - `worktree_status` names only Tauri-generated `gen/schemas/desktop-schema.json` and `windows-schema.json`; local targeted NSIS build succeeded and left tracked files clean. Source fingerprint is based on committed blobs so generated post-build files do not change the source identity.
 - Hosted CI/source-artifact acceptance **PASS**; SmartScreen/MOTW **UNKNOWN** (no isolated VM/browser test). Sprint 16A **IN_PROGRESS** until SmartScreen criterion; Sprint 16B **IN_PROGRESS** with existing UNKNOWN cost/semantics; Sprint 17 **BLOCKED**.
+
+## Isolated Windows security test status - 2026-11-17
+
+- Current environment: Windows 11 Pro build 26300, hypervisor present, VMMS running, current user is not Administrator. `Get-VM` returned Access Denied; DISM's Sandbox feature query returned 740; `WindowsSandbox.exe` is absent. Docker WSL is not a separate Windows guest. No VM was created, no artifact was downloaded in a browser, no installer was run, and no security policy was changed.
+- Official Windows Sandbox path is supported on Windows Pro but enabling the feature requires an Administrator session. Current isolated Windows 11 SmartScreen/MOTW criterion is **BLOCKED**, underlying test result **UNKNOWN**. Requires authorized admin access to a disposable Windows 11 VM/Sandbox with a clean checkpoint. Record the browser-downloaded Action artifact's Zone.Identifier and observe behavior without bypassing warnings.
+- Existing hosted CI, manifest, source-blob identity and installer hash PASS evidence remains valid (run 44117365174). No CI repeat was needed.
+
+## Sprint 16B closure determination - 2026-11-17
+
+The mandatory acceptance statement and matrix were checked. Required executor lifecycle, cancellation, process cleanup, declared result/hash/replay protection, provider/model/usage provenance, real GUI, migration/restart and test evidence are PASS in the preceding records. The separate monetary field explicitly permits UNKNOWN when the provider reports `free_or_unpriced`; the acceptance requires distinguishing reported from estimated usage/cost, not access to an invoice. Generic semantic correctness without declared expected results is not a required criterion; declared-result checking is the supported contract. Sprint 16B is therefore **COMPLETED**; those limits remain documented. Sprint 17 stays blocked by Sprint 16A.

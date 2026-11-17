@@ -37,9 +37,9 @@ KARDO, Codex CLI/App Server'ın yerine yeni bir harness geliştirmek **değil**,
 | Sprint 14 | COMPLETED | Task event log, service error rendering, keyboard operation, 742 px layout and fail-closed approval state verified in the real Tauri UI; see `tasks/SPRINT-14.md` |
 | Sprint 15 | COMPLETED | Optional official Gemini Notebook read-only OAuth connector implemented and fixture/UI verified; live user OAuth remains NOT TESTED; see `tasks/SPRINT-15.md` |
 | Sprint 16 | COMPLETED (2026-11-16) | 89 backend tests, integration/load budgets PASS; npm audit 0 vulnerabilities; RustSec has two documented GTK/Linux-only warnings absent from Windows x64 graph; see `tasks/SPRINT-16.md` |
-| Sprint 16A | IN_PROGRESS | Frozen backend sidecar and unsigned NSIS installer build/run are partially verified locally; reproducible CI and clean-profile acceptance remain open. See `tasks/SPRINT-16A-WINDOWS-BUILD-RUNNER.md`. |
-| Sprint 16B | IN_PROGRESS (reopened 2026-11-17 per latest user direction) | Previous completion evidence is retained historically; re-audit Executor lifecycle, cancellation/result verification, provider usage reconciliation, and real GUI acceptance before closure. See `tasks/SPRINT-16B-AI-PROMPT-ORCHESTRATOR.md`. |
-| Sprint 17 | BLOCKED | Depends on Sprint 16A acceptance; do not start upgrade/distribution acceptance until the build lane and clean-profile test pass. |
+| Sprint 16A | BLOCKED | Hosted build and artifact/source integrity PASS. SmartScreen/MOTW must be tested in an isolated Windows 11 guest; current user is not elevated, Hyper-V VM queries are Access Denied, and Windows Sandbox cannot be enabled here. See `tasks/SPRINT-16A-WINDOWS-BUILD-RUNNER.md`. |
+| Sprint 16B | COMPLETED (2026-11-17 closure review) | Required executor, cancellation, result, usage-provenance, GUI, migration, and test criteria have PASS evidence. Exact provider billing is an allowed UNKNOWN data result; general semantic correctness without declared expected outputs is a documented product limit. See `tasks/SPRINT-16B-AI-PROMPT-ORCHESTRATOR.md`. |
+| Sprint 17 | BLOCKED | Depends on Sprint 16A acceptance. Do not begin until the isolated Windows 11 SmartScreen/MOTW test passes. |
 | Wry eski callback takılmasının kök nedeni | UNKNOWN | Son denemede tekrar oluşmadı |
 | Backend kapanışı | PASS | `shutdown`, `forced=false`, exit 0; süreç ağacı son probe'da doğrulandı |
 | Kurulum EXE / tüm sonraki sprintler | Henüz teslim edildiğine dair kanıt yok | Plan/hedef |

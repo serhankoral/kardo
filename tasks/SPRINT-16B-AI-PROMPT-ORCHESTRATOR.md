@@ -1,6 +1,6 @@
 # Sprint 16B - AI Prompt Orchestrator
 
-- **Status:** IN_PROGRESS (reopened 2026-11-17 per latest user direction; earlier completion evidence is retained below as historical evidence). Re-audit all mandatory criteria before closure; Sprint 17 remains BLOCKED.
+- **Status:** COMPLETED (2026-11-17 closure review; required acceptance matrix is PASS with honest UNKNOWN provider billing recorded as data, not as a fabricated price). Sprint 17 remains BLOCKED by Sprint 16A.
 - **Goal:** Compose Kardo's existing Planner and Consultant roles into a secure, budgeted workflow that prepares prompts, submits execution through Codex app-server, and reports evidence-based outcomes.
 - **Dependencies:** Sprints 04, 05, 06, 07, 08, 10, 14, and 16; ADR-0005 and `docs/ai-prompt-orchestrator.md`.
 - **Scheduling:** Planned after Sprint 16 foundation/integration validation and before release delivery work in Sprint 17–18. This addition does not modify Sprint 01 or the scope of its prerequisite sprints. Sprint 16A's Windows build runner is a separate infrastructure dependency and must not be assumed available.
@@ -328,3 +328,11 @@ The GitHub transfer/CI work did not change Sprint 16B implementation or test evi
 ## Hosted CI final verification note - 2026-11-17
 
 Run 44117365174 completed successfully and its installer manifest/source artifacts were verified. This is Sprint 16A evidence only. Sprint 16B implementation and acceptance evidence were not rerun or changed; preserve the prior statuses and limitations above. Sprint 16B remains IN_PROGRESS; Sprint 17 BLOCKED.
+
+## Closure determination - 2026-11-17
+
+Re-read the required acceptance statement and this task's latest acceptance matrix against the recorded source/tests/runtime evidence. Required rows for lifecycle, cancel semantics, owned process cleanup, verifiable declared result/replay protection, provider/model/reported usage reconciliation, GUI success/cancel, migration/restart, and test hygiene are PASS. The latest hosted workflow also ran the backend suite successfully on the corresponding code lineage; previous live GUI evidence was not repeated.
+
+The separate monetary field is UNKNOWN when the provider reports `free_or_unpriced`; actual invoice data is not a mandatory condition. The mandatory behavior is to distinguish reported versus estimated usage/cost and show unknowns honestly. Generic semantic accuracy when a user declares no expected result is likewise not a mandatory criterion; the declared-artifact contract has live byte/hash verification. These are recorded product limitations, not hidden PASS claims.
+
+**Sprint 16B: COMPLETED (2026-11-17).** Sprint 17 remains BLOCKED by Sprint 16A's isolated Windows 11 SmartScreen/MOTW requirement.

@@ -59,3 +59,9 @@ The uploaded installer from run 44112905907 matched the manifest hash/size and r
 ## Hosted CI/source fingerprint evidence - 2026-11-17
 
 Run 44117365174 succeeded; the downloaded installer matched the manifest size/hash. Manifest HEAD and Git-blob source digest matched local `ceb9da5` (93 tracked files). Build-generated dirty paths are only the two Tauri schema files. CI/source artifact mapping is PASS. SmartScreen/MOTW is still UNKNOWN, so Sprint 16A stays open; 16B stays open; Sprint 17 blocked. No stable Release created.
+
+## Current closure checkpoint - 2026-11-17
+
+Sprint 16B has been re-audited against its mandatory matrix and is COMPLETED. Exact provider billing remains UNKNOWN as permitted when usage is `free_or_unpriced`; arbitrary-task semantics without expected outputs are a documented limitation. Sprint 16A is BLOCKED because this Windows 11 Pro host is not elevated, Hyper-V VM listing is Access Denied, Windows Sandbox is not installed, and no isolated Windows guest/browser test was available. No security setting changed. Sprint 17 remains BLOCKED.
+
+The current global notify key is absent. Latest hook warning is from live PID 4008's stale after_agent/legacy_notify state. A new isolated read-only CLI run returned READY/exit 0 with no hook warning. Do not terminate PID 4008 while it hosts the active session. Restart the Codex host normally; legacy computer-use turn-ended notification remains disabled until a supported non-command-line delivery path is available.
