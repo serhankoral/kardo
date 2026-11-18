@@ -3,11 +3,16 @@ from __future__ import annotations
 import hmac
 import asyncio
 import hashlib
+import ipaddress
 import json
 import logging
+import sqlite3
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import AsyncIterator, Literal
+from urllib.parse import urlsplit
+from uuid import uuid4
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
@@ -43,6 +48,49 @@ from .token_accounting import AccountingError, TokenAccountingService
 
 
 _LOGGER = logging.getLogger(__name__)
+_OMNIROUTE_PUBLIC_CONNECTION_FIELDS = (
+    "id", "provider", "name", "url", "isActive", "priority", "testStatus", "createdAt", "maxConcurrent",
+)
+
+
+def _public_omniroute_connection(row: dict[str, object]) -> dict[str, object]:
+    return {key: row[key] for key in _OMNIROUTE_PUBLIC_CONNECTION_FIELDS if key in row}
+
+
+def _public_omniroute_test_result(value: dict[str, object]) -> dict[str, object]:
+    result: dict[str, object] = {}
+    if isinstance(value.get("success"), bool):
+        result["success"] = value["success"]
+    status_value = value.get("status")
+    if isinstance(status_value, str):
+        allowed_statuses = {"success", "failed", "error", "ok", "healthy", "unhealthy"}
+        result["status"] = status_value.lower() if status_value.lower() in allowed_statuses else "unknown"
+    for key in ("latencyMs", "modelCount"):
+        item = value.get(key)
+        if isinstance(item, (int, float)) and not isinstance(item, bool) and item >= 0:
+            result[key] = item
+    return result
+
+
+def _validate_omniroute_provider_url(value: str) -> str:
+    parsed = urlsplit(value)
+    try:
+        hostname = parsed.hostname
+        port = parsed.port
+    except ValueError:
+        raise ValueError("omniroute_provider_url_invalid") from None
+    try:
+        loopback = ipaddress.ip_address(hostname or "").is_loopback
+    except ValueError:
+        loopback = (hostname or "").lower() == "localhost"
+    if (
+        parsed.scheme not in {"http", "https"} or not hostname
+        or parsed.username is not None or parsed.password is not None
+        or parsed.query or parsed.fragment or (port is not None and not 1 <= port <= 65535)
+        or (parsed.scheme == "http" and not loopback)
+    ):
+        raise ValueError("omniroute_provider_url_invalid")
+    return value.rstrip("/")
 
 
 class ExpectedArtifactBody(BaseModel):
@@ -90,6 +138,63 @@ class OmniRouteCredentialBody(BaseModel):
     model_config = {"extra": "forbid"}
 
     credential: str = Field(min_length=1, max_length=16_384)
+
+
+class OmniRouteProviderCreateBody(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    provider: Literal["openai", "gemini", "vertex", "nvidia", "openrouter", "ollama-local"]
+    name: str = Field(min_length=1, max_length=120)
+    url: str = Field(min_length=8, max_length=500)
+    api_key: str | None = Field(default=None, max_length=16_384)
+    provider_specific_data: dict[str, object] | None = None
+
+    @field_validator("url")
+    @classmethod
+    def validate_provider_url(cls, value: str) -> str:
+        return _validate_omniroute_provider_url(value)
+
+    @field_validator("api_key")
+    @classmethod
+    def validate_optional_provider_key(cls, value: str | None) -> str | None:
+        if value is not None and (not value or any(not character.isprintable() for character in value)):
+            raise ValueError("omniroute_provider_credential_invalid")
+        return value
+
+    @field_validator("provider_specific_data")
+    @classmethod
+    def validate_provider_data(cls, value: dict[str, object] | None) -> dict[str, object] | None:
+        if value is not None and len(json.dumps(value, separators=(",", ":"))) > 32_768:
+            raise ValueError("omniroute_provider_data_too_large")
+        return value
+
+
+class OmniRouteProviderUpdateBody(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    url: str | None = Field(default=None, min_length=8, max_length=500)
+    api_key: str | None = Field(default=None, max_length=16_384)
+    provider_specific_data: dict[str, object] | None = None
+
+    @field_validator("url")
+    @classmethod
+    def validate_provider_url(cls, value: str | None) -> str | None:
+        return _validate_omniroute_provider_url(value) if value is not None else None
+
+    @field_validator("api_key")
+    @classmethod
+    def validate_optional_provider_key(cls, value: str | None) -> str | None:
+        if value is not None and (not value or any(not character.isprintable() for character in value)):
+            raise ValueError("omniroute_provider_credential_invalid")
+        return value
+
+    @field_validator("provider_specific_data")
+    @classmethod
+    def validate_provider_data(cls, value: dict[str, object] | None) -> dict[str, object] | None:
+        if value is not None and len(json.dumps(value, separators=(",", ":"))) > 32_768:
+            raise ValueError("omniroute_provider_data_too_large")
+        return value
 
 
 class LocalGenerationBody(BaseModel):
@@ -259,6 +364,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.task_service.recover_expired()
         app.state.omniroute_credentials = for_windows(
             configuration.database_path.parent / "credentials" / "omniroute.dpapi"
+        )
+        app.state.omniroute_management_credentials = for_windows(
+            configuration.database_path.parent / "credentials" / "omniroute-management.dpapi",
+            purpose="omniroute-management",
         )
         app.state.mem0_credentials = for_windows(
             configuration.database_path.parent / "credentials" / "mem0.dpapi"
@@ -626,6 +735,213 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except CredentialError as error:
             raise HTTPException(status_code=500, detail=error.code) from error
         return {"configured": False}
+
+    def omniroute_management_client() -> OmniRouteClient:
+        try:
+            credential = app.state.omniroute_management_credentials.load()
+        except CredentialError as error:
+            raise HTTPException(status_code=401, detail=error.code) from error
+        return OmniRouteClient(management_token=credential)
+
+    def raise_omniroute_management_error(error: OmniRouteError) -> None:
+        response_status = (
+            error.status_code if error.status_code in {401, 403, 404, 409, 422}
+            else 503 if error.code == "omniroute_unavailable"
+            else 502
+        )
+        raise HTTPException(status_code=response_status, detail=error.code) from error
+
+    @app.get("/api/omniroute/management/status", dependencies=[Depends(require_local_auth)])
+    async def omniroute_management_status() -> dict[str, bool]:
+        return {"configured": app.state.omniroute_management_credentials.configured()}
+
+    @app.put("/api/omniroute/management/credential", dependencies=[Depends(require_local_auth)])
+    async def save_omniroute_management_credential(body: OmniRouteCredentialBody) -> dict[str, bool]:
+        store = app.state.omniroute_management_credentials
+        try:
+            previous = store.load()
+        except CredentialError:
+            previous = None
+        try:
+            store.save(body.credential)
+            # Verify authorization with a read-only operation before acknowledging the save.
+            omniroute_management_client().list_provider_connections()
+        except CredentialError as error:
+            if previous is not None:
+                try:
+                    store.save(previous)
+                except CredentialError:
+                    _LOGGER.error("omniroute_management_credential_restore_failed")
+            raise HTTPException(status_code=422, detail=error.code) from error
+        except OmniRouteError as error:
+            try:
+                if previous is None:
+                    store.delete()
+                else:
+                    store.save(previous)
+            except CredentialError:
+                _LOGGER.error("omniroute_management_credential_restore_failed")
+            raise_omniroute_management_error(error)
+        return {"configured": True}
+
+    @app.delete("/api/omniroute/management/credential", dependencies=[Depends(require_local_auth)])
+    async def delete_omniroute_management_credential() -> dict[str, bool]:
+        try:
+            app.state.omniroute_management_credentials.delete()
+        except CredentialError as error:
+            raise HTTPException(status_code=500, detail=error.code) from error
+        return {"configured": False}
+
+    @app.get("/api/omniroute/provider-connections", dependencies=[Depends(require_local_auth)])
+    async def list_omniroute_provider_connections() -> dict[str, object]:
+        try:
+            rows = omniroute_management_client().list_provider_connections()
+        except OmniRouteError as error:
+            raise_omniroute_management_error(error)
+        with connect(configuration.database_path) as connection:
+            owned = {
+                row["connection_id"]: row["display_name"]
+                for row in connection.execute(
+                    "SELECT connection_id, display_name FROM omniroute_managed_connections"
+                ).fetchall()
+            }
+        safe_rows = []
+        for row in rows:
+            connection_id = row.get("id")
+            managed_name = owned.get(connection_id) if isinstance(connection_id, str) else None
+            safe_rows.append({
+                **_public_omniroute_connection(row),
+                "display_name": managed_name or row.get("name") or "Unnamed account",
+                "managed_by_kardo": managed_name is not None,
+            })
+        return {"connections": safe_rows}
+
+    @app.post("/api/omniroute/provider-connections", dependencies=[Depends(require_local_auth)])
+    async def create_omniroute_provider_connection(body: OmniRouteProviderCreateBody) -> dict[str, object]:
+        if body.provider != "ollama-local" and not body.api_key:
+            raise HTTPException(status_code=422, detail="omniroute_provider_credential_required")
+        client = omniroute_management_client()
+        # Randomize the remote name to prevent OmniRoute's name-based deduplication from
+        # silently updating a pre-existing account with the same provider/name.
+        remote_name = f"{body.name} [KARDO {uuid4().hex[:12]}]"
+        payload: dict[str, object] = {
+            "provider": body.provider, "name": remote_name, "url": body.url, "isActive": True,
+        }
+        if body.api_key is not None:
+            payload["apiKey"] = body.api_key
+        if body.provider_specific_data is not None:
+            payload["providerSpecificData"] = body.provider_specific_data
+        try:
+            created = client.create_provider_connection(payload)
+        except OmniRouteError as error:
+            raise_omniroute_management_error(error)
+        connection_id = created["id"]
+        try:
+            with connect(configuration.database_path) as connection:
+                connection.execute(
+                    "INSERT INTO omniroute_managed_connections(connection_id, provider, display_name, created_at) VALUES (?, ?, ?, ?)",
+                    (connection_id, body.provider, body.name, int(time.time())),
+                )
+                connection.commit()
+        except Exception:
+            # Compensate the remote create if local ownership tracking failed.
+            try:
+                client.delete_provider_connection(str(connection_id))
+            except OmniRouteError:
+                _LOGGER.error("omniroute_provider_create_compensation_failed")
+            raise HTTPException(status_code=500, detail="omniroute_provider_tracking_failed") from None
+        safe_created = _public_omniroute_connection(created)
+        return {"connection": {**safe_created, "display_name": body.name, "managed_by_kardo": True}}
+
+    @app.post("/api/omniroute/provider-connections/{connection_id}/adopt", dependencies=[Depends(require_local_auth)])
+    async def adopt_omniroute_provider_connection(connection_id: str) -> dict[str, object]:
+        client = omniroute_management_client()
+        try:
+            rows = client.list_provider_connections()
+        except OmniRouteError as error:
+            raise_omniroute_management_error(error)
+        row = next((item for item in rows if item.get("id") == connection_id), None)
+        if row is None:
+            raise HTTPException(status_code=404, detail="omniroute_provider_not_found")
+        with connect(configuration.database_path) as connection:
+            try:
+                connection.execute(
+                    "INSERT INTO omniroute_managed_connections(connection_id, provider, display_name, created_at) VALUES (?, ?, ?, ?)",
+                    (connection_id, str(row.get("provider", "unknown")), str(row.get("name") or "Managed account"), int(time.time())),
+                )
+                connection.commit()
+            except sqlite3.IntegrityError:
+                raise HTTPException(status_code=409, detail="omniroute_provider_already_managed") from None
+        return {"connection": {**_public_omniroute_connection(row), "display_name": row.get("name") or "Managed account", "managed_by_kardo": True}}
+
+    @app.patch("/api/omniroute/provider-connections/{connection_id}", dependencies=[Depends(require_local_auth)])
+    async def update_omniroute_provider_connection(
+        connection_id: str, body: OmniRouteProviderUpdateBody,
+    ) -> dict[str, object]:
+        with connect(configuration.database_path) as connection:
+            owned = connection.execute(
+                "SELECT display_name FROM omniroute_managed_connections WHERE connection_id = ?",
+                (connection_id,),
+            ).fetchone()
+        if owned is None:
+            raise HTTPException(status_code=403, detail="omniroute_provider_not_managed_by_kardo")
+        payload: dict[str, object] = {}
+        if body.url is not None:
+            payload["url"] = body.url
+        if body.api_key is not None:
+            payload["apiKey"] = body.api_key
+        if body.provider_specific_data is not None:
+            payload["providerSpecificData"] = body.provider_specific_data
+        try:
+            client = omniroute_management_client()
+            updated = client.update_provider_connection(connection_id, payload) if payload else {}
+        except OmniRouteError as error:
+            raise_omniroute_management_error(error)
+        if body.name is not None:
+            with connect(configuration.database_path) as connection:
+                connection.execute(
+                    "UPDATE omniroute_managed_connections SET display_name = ? WHERE connection_id = ?",
+                    (body.name, connection_id),
+                )
+                connection.commit()
+        return {"connection": {
+            **_public_omniroute_connection(updated),
+            "display_name": body.name or owned["display_name"], "managed_by_kardo": True,
+        }}
+
+    @app.delete("/api/omniroute/provider-connections/{connection_id}", dependencies=[Depends(require_local_auth)])
+    async def delete_omniroute_provider_connection(connection_id: str) -> dict[str, bool]:
+        with connect(configuration.database_path) as connection:
+            owned = connection.execute(
+                "SELECT 1 FROM omniroute_managed_connections WHERE connection_id = ?", (connection_id,),
+            ).fetchone()
+        if owned is None:
+            raise HTTPException(status_code=403, detail="omniroute_provider_not_managed_by_kardo")
+        try:
+            omniroute_management_client().delete_provider_connection(connection_id)
+        except OmniRouteError as error:
+            raise_omniroute_management_error(error)
+        with connect(configuration.database_path) as connection:
+            connection.execute(
+                "DELETE FROM omniroute_managed_connections WHERE connection_id = ?", (connection_id,),
+            )
+            connection.commit()
+        return {"deleted": True}
+
+    @app.post("/api/omniroute/provider-connections/{connection_id}/test", dependencies=[Depends(require_local_auth)])
+    async def test_omniroute_provider_connection(connection_id: str) -> dict[str, object]:
+        try:
+            result = omniroute_management_client().test_provider_connection(connection_id)
+        except OmniRouteError as error:
+            raise_omniroute_management_error(error)
+        return _public_omniroute_test_result(result)
+
+    @app.get("/api/omniroute/provider-connections/{connection_id}/models", dependencies=[Depends(require_local_auth)])
+    async def get_omniroute_provider_models(connection_id: str) -> dict[str, object]:
+        try:
+            return omniroute_management_client().provider_models(connection_id)
+        except OmniRouteError as error:
+            raise_omniroute_management_error(error)
 
     @app.get("/api/omniroute/models", dependencies=[Depends(require_local_auth)])
     async def omniroute_models() -> dict[str, object]:

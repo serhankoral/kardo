@@ -15,7 +15,7 @@ class TokenAccountingTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temporary = tempfile.TemporaryDirectory()
         self.database = Path(self.temporary.name) / "tokens.sqlite3"
-        self.assertEqual(migrate(self.database), 13)
+        self.assertEqual(migrate(self.database), 14)
         self.now = [1_800_000_000]
         self.service = TokenAccountingService(self.database, clock=lambda: self.now[0])
 
@@ -195,13 +195,13 @@ class TokenAccountingTests(unittest.TestCase):
                 "INSERT INTO app_settings(key, value) VALUES ('theme', 'dark')"
             )
             connection.commit()
-        self.assertEqual(migrate(database), 13)
+        self.assertEqual(migrate(database), 14)
         with connect(database) as connection:
             self.assertEqual(
                 connection.execute("SELECT value FROM app_settings WHERE key='theme'").fetchone()[0],
                 "dark",
             )
-            self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 13)
+            self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 14)
 
 
 if __name__ == "__main__":

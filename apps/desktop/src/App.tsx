@@ -20,6 +20,17 @@ type OmniRouteModel = {
 };
 
 type OmniRouteModelResponse = { models: OmniRouteModel[] };
+type OmniRouteProvider = {
+  id: string;
+  provider: string;
+  display_name: string;
+  url: string;
+  isActive?: boolean;
+  testStatus?: string;
+  managed_by_kardo: boolean;
+};
+type OmniRouteProviderTest = { success?: boolean; status?: string; message?: string; latencyMs?: number; modelCount?: number };
+type OmniRouteProviderKind = "openai" | "gemini" | "vertex" | "nvidia" | "openrouter" | "ollama-local";
 type RoutingProfileName = "kardo-default" | "kardo-planner" | "kardo-consultant" | "kardo-local";
 type PlannerModelGroup = "codex-app-server" | RoutingProfileName;
 type OmniRouteSelection = {
@@ -108,6 +119,18 @@ export default function App() {
   const [omniCredential, setOmniCredential] = useState("");
   const [omniBusy, setOmniBusy] = useState(false);
   const [omniMessage, setOmniMessage] = useState<string | null>(null);
+  const [managementConfigured, setManagementConfigured] = useState(false);
+  const [managementCredential, setManagementCredential] = useState("");
+  const [providerConnections, setProviderConnections] = useState<OmniRouteProvider[]>([]);
+  const [providerKind, setProviderKind] = useState<OmniRouteProviderKind>("openai");
+  const [providerName, setProviderName] = useState("");
+  const [providerUrl, setProviderUrl] = useState("https://api.openai.com/v1");
+  const [providerApiKey, setProviderApiKey] = useState("");
+  const [providerSpecificJson, setProviderSpecificJson] = useState("");
+  const [editingProviderId, setEditingProviderId] = useState<string | null>(null);
+  const [providerMessage, setProviderMessage] = useState<string | null>(null);
+  const [providerModels, setProviderModels] = useState<Record<string, string[]>>({});
+  const [providerBusyId, setProviderBusyId] = useState<string | null>(null);
   const [profileName, setProfileName] = useState<RoutingProfileName>("kardo-default");
   const [profileModel, setProfileModel] = useState("");
   const [profileEffort, setProfileEffort] = useState("");
@@ -286,6 +309,12 @@ export default function App() {
     try {
       const result = await invoke<OmniRouteHealth>("omniroute_health");
       setOmniHealth(result);
+      const management = await invoke<{ configured: boolean }>("omniroute_management_status");
+      setManagementConfigured(management.configured);
+      if (management.configured) {
+        const accounts = await invoke<{ connections: OmniRouteProvider[] }>("omniroute_provider_connections");
+        setProviderConnections(accounts.connections);
+      }
     } catch {
       setOmniHealth(null);
       setOmniMessage("OmniRoute health could not be read. Check that its local service is running.");
@@ -293,6 +322,115 @@ export default function App() {
       setOmniBusy(false);
     }
   }, []);
+
+  const refreshProviderConnections = async () => {
+    const result = await invoke<{ connections: OmniRouteProvider[] }>("omniroute_provider_connections");
+    setProviderConnections(result.connections);
+  };
+
+  const saveManagementCredential = async () => {
+    setOmniBusy(true); setProviderMessage(null);
+    try {
+      await invoke("omniroute_management_save_credential", { credential: managementCredential });
+      setManagementCredential(""); setManagementConfigured(true);
+      await refreshProviderConnections();
+      setProviderMessage("Management credential verified and stored separately from inference credentials.");
+    } catch {
+      setProviderMessage("Management credential was rejected or could not be stored. Existing saved credentials were preserved.");
+    } finally { setOmniBusy(false); }
+  };
+
+  const removeManagementCredential = async () => {
+    setOmniBusy(true);
+    try {
+      await invoke("omniroute_management_delete_credential");
+      setManagementConfigured(false); setProviderConnections([]);
+      setProviderMessage("Management credential removed. Existing OmniRoute accounts were not changed.");
+    } catch { setProviderMessage("Management credential could not be removed."); }
+    finally { setOmniBusy(false); }
+  };
+
+  const createProviderConnection = async () => {
+    setOmniBusy(true); setProviderMessage(null);
+    try {
+      const providerData = providerSpecificJson.trim() ? JSON.parse(providerSpecificJson) : undefined;
+      if (providerData !== undefined && (providerData === null || Array.isArray(providerData) || typeof providerData !== "object")) {
+        throw new Error("Provider-specific settings must be a JSON object.");
+      }
+      if (editingProviderId) {
+        await invoke("omniroute_provider_update", { connectionId: editingProviderId, input: {
+          name: providerName.trim(), url: providerUrl.trim(), api_key: providerApiKey || null,
+          ...(providerData ? { provider_specific_data: providerData } : {}),
+        } });
+      } else {
+        await invoke("omniroute_provider_create", { input: {
+          provider: providerKind, name: providerName.trim(), url: providerUrl.trim(),
+          api_key: providerApiKey || null,
+          ...(providerData ? { provider_specific_data: providerData } : {}),
+        } });
+      }
+      setProviderName(""); setProviderApiKey(""); setProviderSpecificJson(""); setEditingProviderId(null);
+      await refreshProviderConnections();
+      setProviderMessage(editingProviderId ? "Provider account updated. The secret is not shown again." : "Provider account added to OmniRoute. The secret is not shown again.");
+    } catch (reason) {
+      setProviderMessage(reason instanceof SyntaxError ? "Provider-specific settings must be valid JSON." : "Provider account could not be saved. Check the service, URL and provider settings.");
+    } finally { setOmniBusy(false); }
+  };
+
+  const editProviderConnection = (account: OmniRouteProvider) => {
+    if (!account.managed_by_kardo) return;
+    setEditingProviderId(account.id);
+    setProviderKind(account.provider as OmniRouteProviderKind);
+    setProviderName(account.display_name);
+    setProviderUrl(account.url);
+    setProviderApiKey("");
+    setProviderSpecificJson("");
+    setProviderMessage("Editing a KARDO-managed account. Leave the key empty to keep its current key.");
+    document.getElementById("providers")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
+  const adoptProviderConnection = async (account: OmniRouteProvider) => {
+    if (!window.confirm(`Allow Kardo to manage ${account.display_name}? This only records ownership; it does not change the OmniRoute account.`)) return;
+    setProviderBusyId(account.id); setProviderMessage(null);
+    try {
+      await invoke("omniroute_provider_adopt", { connectionId: account.id });
+      await refreshProviderConnections();
+      setProviderMessage(`${account.display_name} is now manageable from Kardo. No OmniRoute account settings were changed.`);
+    } catch { setProviderMessage(`${account.display_name} could not be adopted.`); }
+    finally { setProviderBusyId(null); }
+  };
+
+  const testProviderConnection = async (account: OmniRouteProvider) => {
+    setProviderBusyId(account.id); setProviderMessage(null);
+    try {
+      const result = await invoke<OmniRouteProviderTest>("omniroute_provider_test", { connectionId: account.id });
+      setProviderMessage(`${account.display_name}: ${result.success === true ? "connection passed" : result.status ?? "connection failed"}${result.latencyMs != null ? ` · ${result.latencyMs} ms` : ""}`);
+      await refreshProviderConnections();
+    } catch { setProviderMessage(`${account.display_name}: connection test failed; credentials and remote response details were withheld.`); }
+    finally { setProviderBusyId(null); }
+  };
+
+  const loadProviderModels = async (account: OmniRouteProvider) => {
+    setProviderBusyId(account.id); setProviderMessage(null);
+    try {
+      const result = await invoke<{ models: string[] }>("omniroute_provider_models", { connectionId: account.id });
+      setProviderModels((current) => ({ ...current, [account.id]: result.models }));
+      setProviderMessage(`${result.models.length} models loaded for ${account.display_name}.`);
+    } catch { setProviderMessage(`Models could not be loaded for ${account.display_name}.`); }
+    finally { setProviderBusyId(null); }
+  };
+
+  const removeProviderConnection = async (account: OmniRouteProvider) => {
+    if (!account.managed_by_kardo || !window.confirm(`Remove ${account.display_name} from OmniRoute?`)) return;
+    setProviderBusyId(account.id); setProviderMessage(null);
+    try {
+      await invoke("omniroute_provider_delete", { connectionId: account.id });
+      await refreshProviderConnections();
+      setProviderModels((current) => { const next = { ...current }; delete next[account.id]; return next; });
+      setProviderMessage(`${account.display_name} removed.`);
+    } catch { setProviderMessage(`${account.display_name} could not be removed.`); }
+    finally { setProviderBusyId(null); }
+  };
 
   useEffect(() => {
     if (connected) void checkOmniRoute();
@@ -852,6 +990,70 @@ export default function App() {
               <button className="action-button" disabled={omniBusy} onClick={() => void checkOmniRoute()}>Check service</button>
               <button className="action-button" disabled={omniBusy || !omniHealth?.credential_configured} onClick={() => void loadOmniModels()}>Load models</button>
               <button className="action-button danger" disabled={omniBusy || !omniHealth?.credential_configured} onClick={() => void deleteOmniCredential()}>Remove credential</button>
+            </div>
+            <div className="profile-controls" aria-labelledby="omniroute-management-heading">
+              <h3 id="omniroute-management-heading">Provider management</h3>
+              <p className="integration-copy">
+                OmniRoute 3.8.53 requires an admin-scoped management credential for provider changes. Enter it separately; Kardo stores it with Windows DPAPI and never returns it to the interface. Inference credentials remain separate. Create an Access Token with admin scope in OmniRoute Settings → Access Tokens; this is currently a one-time OmniRoute-panel prerequisite. Before adding provider secrets, verify OmniRoute storage encryption is configured; Kardo cannot confirm or enable that setting on an externally managed service.
+              </p>
+              {!managementConfigured && <>
+                <label className="credential-label" htmlFor="omniroute-management-key">Management access token</label>
+                <div className="credential-row">
+                  <input id="omniroute-management-key" type="password" autoComplete="new-password" value={managementCredential} onChange={(event) => setManagementCredential(event.target.value)} placeholder="Enter an admin-scoped management token" spellCheck={false} />
+                  <button className="action-button primary" disabled={omniBusy || !managementCredential} onClick={() => void saveManagementCredential()}>Verify and save</button>
+                </div>
+              </>}
+              {managementConfigured && <div className="integration-actions">
+                <span className="status-pill is-ready"><span className="status-dot" />Management connected</span>
+                <button className="action-button" disabled={omniBusy} onClick={() => void refreshProviderConnections()}>Refresh accounts</button>
+                <button className="action-button danger" disabled={omniBusy} onClick={() => void removeManagementCredential()}>Remove management access</button>
+              </div>}
+              {managementConfigured && <>
+                <h3>{editingProviderId ? "Edit provider account" : "Add provider account"}</h3>
+                <div className="profile-controls">
+                  <label>Provider
+                    <select value={providerKind} disabled={Boolean(editingProviderId)} onChange={(event) => {
+                      const value = event.target.value as OmniRouteProviderKind;
+                      setProviderKind(value);
+                      setProviderUrl(value === "ollama-local" ? "http://localhost:11434/v1" : value === "nvidia" ? "https://integrate.api.nvidia.com/v1" : value === "openrouter" ? "https://openrouter.ai/api/v1" : value === "gemini" ? "https://generativelanguage.googleapis.com/v1beta/openai" : value === "vertex" ? "https://aiplatform.googleapis.com/v1" : "https://api.openai.com/v1");
+                    }}>
+                      <option value="openai">OpenAI API key</option>
+                      <option value="gemini">Google AI Studio</option>
+                      <option value="vertex">Google Vertex AI</option>
+                      <option value="nvidia">NVIDIA NIM</option>
+                      <option value="openrouter">OpenRouter</option>
+                      <option value="ollama-local">Ollama local</option>
+                    </select>
+                  </label>
+                  <label>Account name<input value={providerName} maxLength={120} onChange={(event) => setProviderName(event.target.value)} /></label>
+                  <label>API base URL<input type="url" value={providerUrl} onChange={(event) => setProviderUrl(event.target.value)} /></label>
+                  {providerKind !== "ollama-local" && <label>{editingProviderId ? "Rotate API key (optional)" : "API key"}<input type="password" autoComplete="new-password" value={providerApiKey} onChange={(event) => setProviderApiKey(event.target.value)} placeholder={editingProviderId ? "Leave blank to keep current key" : "Enter in this secure field"} spellCheck={false} /></label>}
+                  {providerKind === "vertex" && <label>Vertex provider settings (JSON, optional)<textarea className="secret-input" autoComplete="off" value={providerSpecificJson} onChange={(event) => setProviderSpecificJson(event.target.value)} placeholder='{"projectId":"...","location":"..."}' rows={3} /></label>}
+                  <div className="integration-actions">
+                    <button className="action-button primary" disabled={omniBusy || !providerName.trim() || !providerUrl.trim() || (!editingProviderId && providerKind !== "ollama-local" && !providerApiKey)} onClick={() => void createProviderConnection()}>{editingProviderId ? "Save changes" : "Add account"}</button>
+                    {editingProviderId && <button className="action-button" onClick={() => { setEditingProviderId(null); setProviderName(""); setProviderApiKey(""); setProviderSpecificJson(""); }}>Cancel edit</button>}
+                  </div>
+                </div>
+                <p className="integration-copy">OmniRoute 3.8.53 direct API-key support is exposed here for OpenAI, Google AI Studio, Vertex, NVIDIA, OpenRouter and Ollama. OAuth-managed Codex, GitHub Copilot and Antigravity accounts are not exposed until their exact 3.8.53 browser authorization/callback flow is integrated. Do not add an API key that is already stored for the same provider: OmniRoute 3.8.53 merges duplicate provider/key connections and could update that existing account.</p>
+                <h3>Provider accounts</h3>
+                {providerConnections.length === 0 ? <p className="integration-copy">No provider accounts are visible yet. Add an account above; existing OmniRoute accounts are never automatically changed.</p> : <ul className="model-list" aria-label="OmniRoute provider accounts">
+                  {providerConnections.map((account) => <li key={account.id}>
+                    <strong>{account.display_name}</strong>
+                    <span>{account.provider} · {account.managed_by_kardo ? "managed in Kardo" : "existing OmniRoute account · read only"} · {account.isActive === false ? "inactive" : "active"}</span>
+                    {providerModels[account.id]?.map((model) => <span key={model}>{model}</span>)}
+                    <div className="integration-actions">
+                      <button className="action-button" disabled={providerBusyId === account.id} onClick={() => void testProviderConnection(account)}>Test connection</button>
+                      <button className="action-button" disabled={providerBusyId === account.id} onClick={() => void loadProviderModels(account)}>Load models</button>
+                      {account.managed_by_kardo && <>
+                        <button className="action-button" disabled={providerBusyId === account.id} onClick={() => editProviderConnection(account)}>Edit</button>
+                        <button className="action-button danger" disabled={providerBusyId === account.id} onClick={() => void removeProviderConnection(account)}>Remove</button>
+                      </>}
+                      {!account.managed_by_kardo && <button className="action-button" disabled={providerBusyId === account.id} onClick={() => void adoptProviderConnection(account)}>Manage in Kardo</button>}
+                    </div>
+                  </li>)}
+                </ul>}
+              </>}
+              {providerMessage && <p className="integration-message" role="status">{providerMessage}</p>}
             </div>
             {omniModels.length > 0 && (
               <div className="profile-controls">

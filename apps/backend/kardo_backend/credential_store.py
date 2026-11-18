@@ -22,8 +22,12 @@ class Protector(Protocol):
 class WindowsDpapiProtector:
     """User-scoped Windows DPAPI; the blob cannot be decrypted by another account."""
 
-    _ENTROPY = b"Kardo/OmniRoute/credential/v1"
     _UI_FORBIDDEN = 0x1
+
+    def __init__(self, purpose: str = "omniroute") -> None:
+        if not purpose or not purpose.isascii() or not purpose.replace("-", "").isalnum():
+            raise CredentialError("credential_purpose_invalid")
+        self._entropy = f"Kardo/{purpose}/credential/v1".encode("ascii")
 
     class _Blob(ctypes.Structure):
         _fields_ = [("size", ctypes.c_ulong), ("data", ctypes.POINTER(ctypes.c_ubyte))]
@@ -36,9 +40,9 @@ class WindowsDpapiProtector:
         crypt32 = ctypes.WinDLL("crypt32", use_last_error=True)
         kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
         input_buffer = ctypes.create_string_buffer(payload, len(payload))
-        entropy_buffer = ctypes.create_string_buffer(self._ENTROPY, len(self._ENTROPY))
+        entropy_buffer = ctypes.create_string_buffer(self._entropy, len(self._entropy))
         input_blob = self._Blob(len(payload), ctypes.cast(input_buffer, ctypes.POINTER(ctypes.c_ubyte)))
-        entropy_blob = self._Blob(len(self._ENTROPY), ctypes.cast(entropy_buffer, ctypes.POINTER(ctypes.c_ubyte)))
+        entropy_blob = self._Blob(len(self._entropy), ctypes.cast(entropy_buffer, ctypes.POINTER(ctypes.c_ubyte)))
         output_blob = self._Blob()
         if decrypt:
             call = crypt32.CryptUnprotectData
@@ -151,5 +155,5 @@ class CredentialStore:
             return False
 
 
-def for_windows(path: Path) -> CredentialStore:
-    return CredentialStore(path, WindowsDpapiProtector())
+def for_windows(path: Path, *, purpose: str = "omniroute") -> CredentialStore:
+    return CredentialStore(path, WindowsDpapiProtector(purpose))

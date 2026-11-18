@@ -199,6 +199,9 @@ impl BackendRuntime {
             ("PUT", Some(value)) => ureq::put(&url)
                 .header("Authorization", &authorization)
                 .send_json(value),
+            ("PATCH", Some(value)) => ureq::patch(&url)
+                .header("Authorization", &authorization)
+                .send_json(value),
             ("DELETE", None) => ureq::delete(&url)
                 .header("Authorization", &authorization)
                 .call(),
@@ -434,6 +437,124 @@ fn omniroute_delete_credential(
     backend: State<'_, BackendRuntime>,
 ) -> Result<serde_json::Value, String> {
     backend.api_request("DELETE", "/api/omniroute/credential", None)
+}
+
+#[tauri::command]
+fn omniroute_management_status(backend: State<'_, BackendRuntime>) -> Result<serde_json::Value, String> {
+    backend.api_request("GET", "/api/omniroute/management/status", None)
+}
+
+#[tauri::command]
+fn omniroute_management_save_credential(
+    credential: String,
+    backend: State<'_, BackendRuntime>,
+) -> Result<serde_json::Value, String> {
+    backend.api_request(
+        "PUT",
+        "/api/omniroute/management/credential",
+        Some(serde_json::json!({ "credential": credential })),
+    )
+}
+
+#[tauri::command]
+fn omniroute_management_delete_credential(
+    backend: State<'_, BackendRuntime>,
+) -> Result<serde_json::Value, String> {
+    backend.api_request("DELETE", "/api/omniroute/management/credential", None)
+}
+
+#[tauri::command]
+fn omniroute_provider_connections(
+    backend: State<'_, BackendRuntime>,
+) -> Result<serde_json::Value, String> {
+    backend.api_request("GET", "/api/omniroute/provider-connections", None)
+}
+
+#[tauri::command]
+fn omniroute_provider_create(
+    input: serde_json::Value,
+    backend: State<'_, BackendRuntime>,
+) -> Result<serde_json::Value, String> {
+    backend.api_request("POST", "/api/omniroute/provider-connections", Some(input))
+}
+
+#[tauri::command]
+fn omniroute_provider_adopt(
+    connection_id: String,
+    backend: State<'_, BackendRuntime>,
+) -> Result<serde_json::Value, String> {
+    validate_omniroute_connection_id(&connection_id)?;
+    backend.api_request(
+        "POST",
+        &format!("/api/omniroute/provider-connections/{connection_id}/adopt"),
+        Some(serde_json::json!({})),
+    )
+}
+
+fn validate_omniroute_connection_id(connection_id: &str) -> Result<(), String> {
+    if !connection_id.is_empty()
+        && connection_id.len() <= 200
+        && connection_id
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || matches!(character, '-' | '_'))
+    {
+        Ok(())
+    } else {
+        Err("Invalid OmniRoute connection id".to_owned())
+    }
+}
+
+#[tauri::command]
+fn omniroute_provider_update(
+    connection_id: String,
+    input: serde_json::Value,
+    backend: State<'_, BackendRuntime>,
+) -> Result<serde_json::Value, String> {
+    validate_omniroute_connection_id(&connection_id)?;
+    backend.api_request(
+        "PATCH",
+        &format!("/api/omniroute/provider-connections/{connection_id}"),
+        Some(input),
+    )
+}
+
+#[tauri::command]
+fn omniroute_provider_delete(
+    connection_id: String,
+    backend: State<'_, BackendRuntime>,
+) -> Result<serde_json::Value, String> {
+    validate_omniroute_connection_id(&connection_id)?;
+    backend.api_request(
+        "DELETE",
+        &format!("/api/omniroute/provider-connections/{connection_id}"),
+        None,
+    )
+}
+
+#[tauri::command]
+fn omniroute_provider_test(
+    connection_id: String,
+    backend: State<'_, BackendRuntime>,
+) -> Result<serde_json::Value, String> {
+    validate_omniroute_connection_id(&connection_id)?;
+    backend.api_request(
+        "POST",
+        &format!("/api/omniroute/provider-connections/{connection_id}/test"),
+        Some(serde_json::json!({})),
+    )
+}
+
+#[tauri::command]
+fn omniroute_provider_models(
+    connection_id: String,
+    backend: State<'_, BackendRuntime>,
+) -> Result<serde_json::Value, String> {
+    validate_omniroute_connection_id(&connection_id)?;
+    backend.api_request(
+        "GET",
+        &format!("/api/omniroute/provider-connections/{connection_id}/models"),
+        None,
+    )
 }
 
 #[tauri::command]
@@ -1106,6 +1227,16 @@ pub fn run() {
             omniroute_health,
             omniroute_save_credential,
             omniroute_delete_credential,
+            omniroute_management_status,
+            omniroute_management_save_credential,
+            omniroute_management_delete_credential,
+            omniroute_provider_connections,
+            omniroute_provider_create,
+            omniroute_provider_adopt,
+            omniroute_provider_update,
+            omniroute_provider_delete,
+            omniroute_provider_test,
+            omniroute_provider_models,
             omniroute_models,
             omniroute_save_profile,
             omniroute_select_profile,

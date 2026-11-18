@@ -28,13 +28,13 @@ class MigrationTests(unittest.TestCase):
     def test_empty_database_upgrades_to_current_schema_and_wal(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             database = Path(temporary) / "empty.sqlite3"
-            self.assertEqual(migrate(database), 13)
-            self.assertEqual(migrate(database), 13)
+            self.assertEqual(migrate(database), 14)
+            self.assertEqual(migrate(database), 14)
             with connect(database) as connection:
                 self.assertEqual(connection.execute("PRAGMA journal_mode").fetchone()[0], "wal")
-                self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 13)
+                self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 14)
                 self.assertEqual(
-                    connection.execute("SELECT COUNT(*) FROM schema_migrations").fetchone()[0], 13
+                    connection.execute("SELECT COUNT(*) FROM schema_migrations").fetchone()[0], 14
                 )
 
     def test_prior_version_upgrade_preserves_data(self) -> None:
@@ -47,7 +47,7 @@ class MigrationTests(unittest.TestCase):
                     ("theme", "system"),
                 )
                 connection.commit()
-            self.assertEqual(migrate(database), 13)
+            self.assertEqual(migrate(database), 14)
             with connect(database) as connection:
                 row = connection.execute(
                     "SELECT value, updated_at FROM app_settings WHERE key = ?", ("theme",)
@@ -100,7 +100,7 @@ class MigrationTests(unittest.TestCase):
                 )
                 connection.commit()
 
-            self.assertEqual(migrate(database), 13)
+            self.assertEqual(migrate(database), 14)
             with connect(database) as connection:
                 connection.execute(
                     "UPDATE codex_sessions SET role='planner' WHERE task_id=?", (task["task_id"],)
@@ -142,7 +142,7 @@ class MigrationTests(unittest.TestCase):
                     (task["task_id"],),
                 )
                 connection.commit()
-            self.assertEqual(migrate(database), 13)
+            self.assertEqual(migrate(database), 14)
             with connect(database) as connection:
                 row = connection.execute(
                     "SELECT state,planner_role,reason_code,updated_at FROM orchestration_runs WHERE task_id=?",
@@ -201,7 +201,7 @@ class ApiTests(unittest.TestCase):
                     headers = {"Authorization": f"Bearer {token}"}
                     response = await client.get("/api/health", headers=headers)
                     self.assertEqual(response.status_code, 200)
-                    self.assertEqual(response.json()["schema_version"], 13)
+                    self.assertEqual(response.json()["schema_version"], 14)
                     before = database.stat().st_mtime_ns
                     doctor = await client.get("/api/doctor", headers=headers)
                     after = database.stat().st_mtime_ns
@@ -211,6 +211,111 @@ class ApiTests(unittest.TestCase):
 
     def test_omniroute_credential_api_is_authenticated_and_never_echoes_secret(self) -> None:
         asyncio.run(self._exercise_omniroute_credential_api())
+
+    def test_omniroute_management_is_separate_redacted_and_owns_only_created_accounts(self) -> None:
+        asyncio.run(self._exercise_omniroute_management_api())
+
+    async def _exercise_omniroute_management_api(self) -> None:
+        from unittest.mock import patch
+
+        from kardo_backend.omniroute import OmniRouteError
+        from tests.test_credential_store import _TestProtector
+
+        with tempfile.TemporaryDirectory() as temporary:
+            database = Path(temporary) / "management.sqlite3"
+            token = "management-local-test-token"
+            app = create_app(Settings(database_path=database, api_token=token))
+            async with app.router.lifespan_context(app):
+                management_path = Path(temporary) / "credentials" / "management.dpapi"
+                app.state.omniroute_management_credentials = CredentialStore(
+                    management_path, _TestProtector(),
+                )
+                app.state.omniroute_management_credentials.save("fixture-valid-management-token")
+                transport = httpx.ASGITransport(app=app)
+                async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1") as client:
+                    headers = {"Authorization": f"Bearer {token}"}
+                    self.assertEqual((await client.get("/api/omniroute/provider-connections")).status_code, 401)
+
+                    class FakeManagementClient:
+                        def __init__(self, *, management_token: str) -> None:
+                            self.management_token = management_token
+
+                        def list_provider_connections(self):
+                            if self.management_token == "fixture-invalid-management-token":
+                                raise OmniRouteError("omniroute_management_auth_required", status_code=401)
+                            return [
+                                {"id": "existing-1", "provider": "openai", "name": "existing", "url": "https://example.invalid", "apiKey": "do-not-return"},
+                                {"id": "kardo-1", "provider": "gemini", "name": "private remote name", "url": "https://example.invalid", "apiKey": "do-not-return"},
+                            ]
+
+                        def create_provider_connection(self, payload):
+                            self.created_payload = payload
+                            self.management_token = payload["apiKey"]
+                            return {"id": "kardo-1", "provider": payload["provider"], "name": payload["name"], "url": payload["url"], "apiKey": payload.get("apiKey"), "providerSpecificData": payload.get("providerSpecificData")}
+
+                        def update_provider_connection(self, connection_id, payload):
+                            return {"id": connection_id, "provider": "gemini", "name": "changed", "url": payload.get("url", "https://example.invalid")}
+
+                        def delete_provider_connection(self, connection_id):
+                            self.deleted_id = connection_id
+
+                        def test_provider_connection(self, connection_id):
+                            return {"success": True, "apiKey": "do-not-return"}
+
+                        def provider_models(self, connection_id):
+                            return {"models": ["model-a"]}
+
+                    with patch("kardo_backend.app.OmniRouteClient", FakeManagementClient):
+                        bad = await client.put(
+                            "/api/omniroute/management/credential", headers=headers,
+                            json={"credential": "fixture-invalid-management-token"},
+                        )
+                        self.assertEqual(bad.status_code, 401)
+                        self.assertEqual(app.state.omniroute_management_credentials.load(), "fixture-valid-management-token")
+
+                        saved = await client.put(
+                            "/api/omniroute/management/credential", headers=headers,
+                            json={"credential": "fixture-new-management-token"},
+                        )
+                        self.assertEqual(saved.status_code, 200)
+                        self.assertNotIn(b"fixture-new-management-token", management_path.read_bytes())
+                        created = await client.post("/api/omniroute/provider-connections", headers=headers, json={
+                            "provider": "gemini", "name": "test account", "url": "https://example.invalid/v1",
+                            "api_key": "fixture-provider-secret",
+                            "provider_specific_data": {"serviceAccountKey": "fixture-vertex-private"},
+                        })
+                        self.assertEqual(created.status_code, 200)
+                        self.assertNotIn("fixture-provider-secret", created.text)
+                        self.assertNotIn("fixture-vertex-private", created.text)
+                        missing_key = await client.post("/api/omniroute/provider-connections", headers=headers, json={
+                            "provider": "openai", "name": "no key", "url": "https://api.openai.com/v1",
+                        })
+                        unsafe_url = await client.post("/api/omniroute/provider-connections", headers=headers, json={
+                            "provider": "openai", "name": "unsafe", "url": "http://example.invalid/v1",
+                            "api_key": "synthetic-key",
+                        })
+                        self.assertEqual(missing_key.status_code, 422)
+                        self.assertEqual(unsafe_url.status_code, 422)
+                        listed = await client.get("/api/omniroute/provider-connections", headers=headers)
+                        self.assertEqual(listed.status_code, 200)
+                        self.assertNotIn("do-not-return", listed.text)
+                        self.assertTrue(next(row for row in listed.json()["connections"] if row["id"] == "kardo-1")["managed_by_kardo"])
+                        self.assertFalse(next(row for row in listed.json()["connections"] if row["id"] == "existing-1")["managed_by_kardo"])
+                        denied = await client.delete("/api/omniroute/provider-connections/existing-1", headers=headers)
+                        self.assertEqual(denied.status_code, 403)
+                        adopted = await client.post("/api/omniroute/provider-connections/existing-1/adopt", headers=headers)
+                        self.assertEqual(adopted.status_code, 200)
+                        self.assertTrue(adopted.json()["connection"]["managed_by_kardo"])
+                        adopted_delete = await client.delete("/api/omniroute/provider-connections/existing-1", headers=headers)
+                        self.assertEqual(adopted_delete.status_code, 200)
+                        tested = await client.post("/api/omniroute/provider-connections/kardo-1/test", headers=headers, json={})
+                        self.assertEqual(tested.json(), {"success": True})
+                        models = await client.get("/api/omniroute/provider-connections/kardo-1/models", headers=headers)
+                        self.assertEqual(models.json(), {"models": ["model-a"]})
+                        updated = await client.patch("/api/omniroute/provider-connections/kardo-1", headers=headers, json={"name": "renamed"})
+                        self.assertEqual(updated.status_code, 200)
+                        removed = await client.delete("/api/omniroute/provider-connections/kardo-1", headers=headers)
+                        self.assertEqual(removed.status_code, 200)
 
     async def _exercise_omniroute_credential_api(self) -> None:
         from unittest.mock import patch

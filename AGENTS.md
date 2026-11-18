@@ -7,6 +7,7 @@
 - Preserve original model catalogs when extending them. Discover model IDs and reasoning capabilities from the installed Codex version; never assume an unverified ID or context size.
 - Do not edit the user's global Codex configuration, hooks, credentials, Obsidian vault, or application data.
 - Bind local services to loopback. Never log secrets or tokens.
+- Keep OmniRoute inference and management credentials separate. Provider credentials forwarded to an external OmniRoute instance must not be entered until that instance's at-rest secret encryption is confirmed; do not silently change its global settings.
 - User data must survive application upgrades and default uninstall.
 
 ## Implementation workflow
@@ -91,3 +92,13 @@ Current package browser HTTPS/MOTW/default-security evidence is BLOCKED/UNKNOWN.
 The authorized temporary artifact workflow is on Private-only branch `codex/sprint17-private-edge-test` at commit `757aacaaf9741c93d4bee3c6265bebcb585ec892`; it contains only the unmodified test EXE, identity manifest, and artifact workflow. Run `44171085929` passed; uploaded artifact SHA-256 and size match the candidate. `main` stays at `c273ed9` and no release was created.
 
 Actual Sandbox Edge currently shows GitHub 404 while signed out. Await user sign-in, then download there and inspect MOTW and default security behavior. Do not treat the host-side artifact hash check as Edge acceptance. `cargo fmt --check` now passes after formatting only the required Rust sources, with no behavior changes. Sprint 17 IN_PROGRESS; Sprint 18 NOT STARTED.
+
+## Sprint 18 current artifact verification - 2026-11-18
+
+The Sandbox Edge download for run `44178302166` is verified: ZIP SHA-256 `70AEB9CC0830941C182FCEA8E12CC4717710B4EA794416BCB04E6B5B87CEA3E9`, EXE SHA-256 `C8FDB9450B73F0C6118056275F2CFB590D06AC60FC01581941A24842453A2955`; both ZoneId=3, EXE `NotSigned`, manifest match. The guest is SAC Evaluation, not Enforcement; SmartScreen-specific behavior is not claimed. Do not launch this 0.1.0 package over the existing 0.1.1 Sandbox install/data. Use a fresh guest or obtain explicit downgrade approval. Sprint 18 remains IN_PROGRESS; no stable Release until all mandatory criteria pass.
+
+## Sprint 18 clean Sandbox rollover - 2026-11-18
+
+The user authorized stopping only the previous Sandbox after its evidence was verified on the host, then starting a clean Sandbox. Preserve all host evidence and do not stop the new guest without user direction. The prior guest was stopped; new Sandbox ID is `7e3ac488-faf5-43d9-8dce-87051cf064b2`. Read-only baseline PASS is `docs/evidence/sprint-18/sandbox-run-44178302166/clean-initial-state.txt`: Windows 11 Enterprise 26100, no Kardo install/data, uninstall registration, or running Kardo process.
+
+The Sandbox guest display is inaccessible through CUA and `wsb connect` surfaced the host terminal. Do not repeat those UI methods. User must use Edge in the visible guest to sign into GitHub and download run `44178302166` artifact `14371807608`. Stop if any security warning appears; do not bypass. After the user confirms the download, verify guest ZIP/EXE hashes and ZoneId, then ask for action-time confirmation immediately before launching the unsigned installer. Sprint 18 remains IN_PROGRESS; no release.

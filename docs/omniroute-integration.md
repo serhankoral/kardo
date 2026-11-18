@@ -31,7 +31,31 @@ The authenticated desktop/backend surface exposes health, save/delete credential
 
 Provider/account mutation and quota-scope management require separate verification against OmniRoute's supported management API and authorization. Process lifecycle management must target only an instance KARDO owns; do not restart or reconfigure a pre-existing global service without an explicit ownership mechanism. Live Consultant inference, live cost/usage reconciliation, and Executor model-group selection remain unverified/open. The Executor must not silently fall back to a Consultant route or a model lacking Codex tool/approval support.
 
+## Sprint 18 provider-account configuration audit - 2026-11-18
+
+KARDO Settings currently manages only the OmniRoute **inference** credential. It is DPAPI-protected and used for `/v1/models` and inference calls. It is not an OmniRoute management credential and is not sent to provider-management routes. The UI cannot create/list/update/delete upstream provider accounts or start OmniRoute provider-specific OAuth. The separate Gemini Notebook OAuth flow is not an OmniRoute provider connection.
+
+In the clean Windows Sandbox `7e3ac488-faf5-43d9-8dce-87051cf064b2`, read-only checks found no OmniRoute command, process, service, known installation path, or port 20128 listener (`docs/evidence/sprint-18/sandbox-run-44178302166/omniroute-state.txt`). On the development host, OmniRoute 3.8.53 was present and healthy, and KARDO's health adapter returned `healthy`; this check made no catalog, provider-account, credential, or inference request. It does not prove OmniRoute is bundled with the installed application.
+
+Current safe user flow: configure a provider in OmniRoute's dashboard through its supported API-key or provider-specific OAuth flow; create an OmniRoute inference key; enter only that inference key in KARDO Settings → Providers → OmniRoute API credential; then run Check service and Load models. Do not put the upstream provider secret or management token in that field.
+
+To implement upstream account management in KARDO, add a separate, narrowly scoped management credential store (Windows DPAPI), authenticated backend operations for provider listing/create/update/delete/test and supported OAuth initiation/callback, and corresponding Settings UI. OmniRoute distinguishes inference keys from management credentials; write operations need an authorized management scope. Official documentation describes provider routes and provider-specific OAuth routes, but the locally installed 3.8.53 API behavior must be verified before implementing against the 3.8.54 reference. No management secret was provided, so write/OAuth/live-provider behavior remains untested. This is an explicit Sprint 18 blocker, not a supported current capability.
+
 References:
 
 - [OmniRoute API Reference (release/v3.8.54)](https://github.com/cheaper-inference/OmniRoute/blob/release/v3.8.54/docs/reference/API_REFERENCE.md)
 - [OmniRoute User Guide (release/v3.8.54)](https://github.com/cheaper-inference/OmniRoute/blob/release/v3.8.54/docs/guides/USER_GUIDE.md)
+
+## Sprint 18 provider management implementation - 2026-11-18
+
+KARDO now has a separate provider-management credential path and Settings UI for the API-key provider types that were confirmed in the installed OmniRoute 3.8.53 package: OpenAI API, Google AI Studio, Vertex, NVIDIA, OpenRouter and local Ollama. It supports listing, creating, explicit adoption, updating/rotating a key, testing, listing model IDs, and removing only Kardo-owned/adopted rows. The gateway inference credential remains a distinct credential and route.
+
+The management credential is stored separately with Windows current-user DPAPI and different purpose entropy from the inference credential. The UI currently needs an OmniRoute Access Token with `admin` scope for provider writes, provisioned once in OmniRoute Settings → Access Tokens. The actual host rejected unauthenticated `GET /api/providers` with HTTP 401. Fixture tests prove endpoint authorization handling, fake credential redaction, ownership checks, and CRUD call ordering; there has not yet been a live authenticated provider mutation or a live provider inference.
+
+KARDO does not yet offer provider-specific OAuth initiation/callback in Settings. The generic OmniRoute OAuth route is not sufficient to assume a supported flow for Codex, GitHub Copilot, or Antigravity; each flow must be wired and verified against 3.8.53 before being advertised. Gemini Notebook OAuth is unrelated.
+
+KARDO forwards upstream API credentials to the external OmniRoute service; it does not keep a duplicate copy. Provider-secret at-rest protection depends on the target OmniRoute instance's configured storage encryption. Earlier diagnostics on the host warned that `STORAGE_ENCRYPTION_KEY` was not valid/configured; no real keys should be added until this is verified. Kardo does not modify the external service's settings or global files.
+
+The clean Windows Sandbox has no OmniRoute runtime and KARDO does not install/manage an owned OmniRoute service yet. The documented upstream install path is npm global install and running `omniroute`; official documentation also lists a Windows desktop package, but KARDO has not bundled or lifecycle-managed either. Thus clean-install/service health/start/stop remains failed/open, even though the development host has a healthy 3.8.53 service.
+
+For the next live test, the user must enter values only in KARDO Settings: first the separate management Access Token (`admin` scope), after verifying OmniRoute storage encryption; then the provider's own API key (plus Vertex project/location data as applicable). To run inference, the separate OmniRoute inference credential must also be configured. Do not send any key/token through chat or terminal. Start with “Test connection” and model discovery, then make one short user-selected request only after a quota-safe model/action is chosen.

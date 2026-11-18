@@ -56,6 +56,16 @@ class CredentialStoreTests(unittest.TestCase):
             self.assertEqual(store.load(), "synthetic-dpapi-test-value")
             self.assertNotIn(b"synthetic-dpapi-test-value", store.path.read_bytes())
 
+    @unittest.skipUnless(os.name == "nt", "Windows DPAPI is only available on Windows")
+    def test_dpapi_purposes_are_separated(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "management.bin"
+            management = CredentialStore(path, WindowsDpapiProtector("omniroute-management"))
+            inference = CredentialStore(path, WindowsDpapiProtector("omniroute"))
+            management.save("synthetic-management-value")
+            with self.assertRaises(CredentialError):
+                inference.load()
+
 
 if __name__ == "__main__":
     unittest.main()

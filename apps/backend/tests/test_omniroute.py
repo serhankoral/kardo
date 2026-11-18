@@ -58,6 +58,17 @@ class _Handler(BaseHTTPRequestHandler):
         _State.request_body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         self._send_json(_State.body)
 
+    def do_PATCH(self) -> None:
+        _State.path = self.path
+        _State.authorization = self.headers.get("Authorization")
+        _State.request_body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        self._send_json(_State.body)
+
+    def do_DELETE(self) -> None:
+        _State.path = self.path
+        _State.authorization = self.headers.get("Authorization")
+        self._send_json(_State.body)
+
     def log_message(self, *_args: object) -> None:
         pass
 
@@ -122,6 +133,59 @@ class OmniRouteTests(unittest.TestCase):
             OmniRouteClient(self.base, api_key=secret).models()
         self.assertEqual(denied.exception.code, "omniroute_auth_required")
         self.assertNotIn(secret, str(denied.exception))
+
+    def test_management_provider_listing_redacts_credentials_and_requires_management_key(self) -> None:
+        with self.assertRaises(OmniRouteError) as missing:
+            OmniRouteClient(self.base).list_provider_connections()
+        self.assertEqual(missing.exception.code, "omniroute_management_token_required")
+
+        _State.body = {"connections": [{
+            "id": "conn-1", "provider": "openai", "name": "Kardo test",
+            "url": "https://api.openai.com/v1", "isActive": True,
+            "apiKey": "must-not-escape", "accessToken": "also-secret",
+            "refreshToken": "also-secret", "priority": 1, "testStatus": "untested",
+        }]}
+        rows = OmniRouteClient(
+            self.base, management_token="test-management-key", timeout_seconds=1,
+        ).list_provider_connections()
+        self.assertEqual(rows[0]["id"], "conn-1")
+        self.assertNotIn("apiKey", rows[0])
+        self.assertNotIn("accessToken", rows[0])
+        self.assertEqual(_State.authorization, "Bearer test-management-key")
+        self.assertEqual(_State.path, "/api/providers")
+
+    def test_management_create_update_and_delete_use_scoped_routes(self) -> None:
+        client = OmniRouteClient(self.base, management_token="fixture-write-token", timeout_seconds=1)
+        _State.body = {"id": "conn-created", "provider": "openai", "name": "Account"}
+        created = client.create_provider_connection({
+            "provider": "openai", "name": "Account", "url": "https://api.openai.com/v1",
+            "apiKey": "synthetic-provider-key",
+        })
+        self.assertEqual(created["id"], "conn-created")
+        self.assertEqual(_State.request_body["apiKey"], "synthetic-provider-key")
+        self.assertNotIn("apiKey", created)
+
+        _State.body = {"id": "conn-created", "provider": "openai", "name": "Renamed", "apiKey": "hidden"}
+        updated = client.update_provider_connection("conn-created", {"name": "Renamed"})
+        self.assertEqual(updated["name"], "Renamed")
+        self.assertNotIn("apiKey", updated)
+        self.assertEqual(_State.path, "/api/providers/conn-created")
+
+        _State.body = {"deleted": True}
+        client.delete_provider_connection("conn-created")
+        self.assertEqual(_State.path, "/api/providers/conn-created")
+        self.assertEqual(_State.authorization, "Bearer fixture-write-token")
+
+    def test_management_authorization_errors_do_not_expose_response_body_or_token(self) -> None:
+        secret = "fixture-management-secret"
+        _State.status = 403
+        _State.body = {"error": secret, "detail": "provider-key-secret"}
+        client = OmniRouteClient(self.base, management_token=secret, timeout_seconds=1)
+        with self.assertRaises(OmniRouteError) as denied:
+            client.list_provider_connections()
+        self.assertEqual(denied.exception.code, "omniroute_management_auth_required")
+        self.assertNotIn(secret, str(denied.exception))
+        self.assertNotIn("provider-key-secret", str(denied.exception))
 
     def test_completion_reconciles_verified_route_headers_and_body_usage(self) -> None:
         _State.body = {

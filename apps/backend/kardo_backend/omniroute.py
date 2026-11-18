@@ -8,7 +8,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Iterable
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import quote, urlencode, urlsplit
 from urllib.request import Request, urlopen
 
 from .database import connect
@@ -264,6 +264,127 @@ class OmniRouteClient:
             request_id=response_headers.get("X-OmniRoute-Request-Id"),
             decision=decision,
         )
+
+    def management_request(
+        self, method: str, path: str, payload: dict[str, object] | None = None,
+    ) -> dict[str, object]:
+        """Call one narrowly selected OmniRoute management API; redact all remote error bodies."""
+        if not self.management_token:
+            raise OmniRouteError("omniroute_management_token_required", status_code=401)
+        if method not in {"GET", "POST", "PATCH", "DELETE"}:
+            raise OmniRouteError("omniroute_management_method_invalid")
+        parsed_path = urlsplit(path)
+        if (
+            parsed_path.scheme or parsed_path.netloc or parsed_path.query or parsed_path.fragment
+            or (parsed_path.path != "/api/providers" and not parsed_path.path.startswith("/api/providers/"))
+            or ".." in parsed_path.path or "\\" in parsed_path.path
+        ):
+            raise OmniRouteError("omniroute_management_path_invalid")
+        headers = {**self._auth_header(self.management_token), "Accept": "application/json"}
+        body = None
+        if payload is not None:
+            body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+            headers["Content-Type"] = "application/json"
+        request = Request(self.base_url + path, data=body, headers=headers, method=method)
+        try:
+            with urlopen(request, timeout=self.timeout_seconds) as response:
+                if response.status < 200 or response.status >= 300:
+                    raise OmniRouteError("omniroute_management_http_error", status_code=response.status)
+                raw = response.read(5_000_001)
+        except HTTPError as exc:
+            if exc.code in {401, 403}:
+                raise OmniRouteError("omniroute_management_auth_required", status_code=exc.code) from None
+            raise OmniRouteError("omniroute_management_http_error", status_code=exc.code) from None
+        except (URLError, TimeoutError, OSError):
+            raise OmniRouteError("omniroute_unavailable") from None
+        if len(raw) > 5_000_000:
+            raise OmniRouteError("omniroute_management_response_too_large")
+        try:
+            value = json.loads(raw)
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            raise OmniRouteError("omniroute_management_response_invalid_json") from None
+        if not isinstance(value, dict):
+            raise OmniRouteError("omniroute_management_response_invalid_shape")
+        return value
+
+    def list_provider_connections(self) -> list[dict[str, object]]:
+        value = self.management_request("GET", "/api/providers")
+        rows = value.get("connections")
+        if not isinstance(rows, list):
+            raise OmniRouteError("omniroute_provider_list_invalid")
+        return [self._public_provider_row(row) for row in rows]
+
+    def create_provider_connection(self, payload: dict[str, object]) -> dict[str, object]:
+        value = self.management_request("POST", "/api/providers", payload)
+        row = value.get("connection", value.get("providerConnection", value))
+        if not isinstance(row, dict):
+            raise OmniRouteError("omniroute_provider_create_invalid")
+        safe = self._public_provider_row(row)
+        if not isinstance(safe.get("id"), str) or not safe["id"]:
+            raise OmniRouteError("omniroute_provider_create_invalid")
+        return safe
+
+    def update_provider_connection(
+        self, connection_id: str, payload: dict[str, object],
+    ) -> dict[str, object]:
+        value = self.management_request(
+            "PATCH", f"/api/providers/{quote(self._provider_id(connection_id), safe='')}", payload,
+        )
+        row = value.get("connection", value.get("providerConnection", value))
+        if not isinstance(row, dict):
+            raise OmniRouteError("omniroute_provider_update_invalid")
+        return self._public_provider_row(row)
+
+    def delete_provider_connection(self, connection_id: str) -> None:
+        self.management_request(
+            "DELETE", f"/api/providers/{quote(self._provider_id(connection_id), safe='')}",
+        )
+
+    def test_provider_connection(self, connection_id: str) -> dict[str, object]:
+        value = self.management_request(
+            "POST", f"/api/providers/{quote(self._provider_id(connection_id), safe='')}/test",
+            {},
+        )
+        # Restrict this response to status/error text. Never surface unknown values that
+        # could contain credentials or provider response bodies.
+        result: dict[str, object] = {}
+        for key in ("success", "status", "latencyMs", "modelCount"):
+            item = value.get(key)
+            if isinstance(item, bool):
+                result[key] = item
+            elif isinstance(item, str):
+                result[key] = item[:500]
+            elif isinstance(item, (int, float)) and not isinstance(item, bool) and item >= 0:
+                result[key] = item
+        return result
+
+    def provider_models(self, connection_id: str) -> dict[str, object]:
+        value = self.management_request(
+            "GET", f"/api/providers/{quote(self._provider_id(connection_id), safe='')}/models",
+        )
+        # Model endpoints can return provider payloads. Return only model identifiers.
+        rows = value.get("models", value.get("data", []))
+        if not isinstance(rows, list):
+            raise OmniRouteError("omniroute_provider_models_invalid")
+        models: list[str] = []
+        for row in rows:
+            identifier = row if isinstance(row, str) else row.get("id") if isinstance(row, dict) else None
+            if isinstance(identifier, str) and identifier and len(identifier) <= 300:
+                models.append(identifier)
+        return {"models": models}
+
+    @staticmethod
+    def _provider_id(value: str) -> str:
+        if not isinstance(value, str) or not value or len(value) > 200 or not value.isprintable():
+            raise OmniRouteError("omniroute_provider_id_invalid")
+        return value
+
+    @staticmethod
+    def _public_provider_row(value: object) -> dict[str, object]:
+        if not isinstance(value, dict):
+            raise OmniRouteError("omniroute_provider_list_invalid")
+        allowed = {"id", "provider", "name", "url", "isActive", "priority", "testStatus", "createdAt", "maxConcurrent"}
+        return {key: item for key, item in value.items() if key in allowed and isinstance(item, (str, bool, int, type(None)))}
 
     @staticmethod
     def _token_count(value: object) -> int | None:
