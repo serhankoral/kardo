@@ -83,3 +83,34 @@ The real Sandbox guest is Windows 11 Enterprise build 26100. User-reported Edge 
 The current guest is not clean: it has an existing Kardo 0.1.1 installation and a SQLite database in `%APPDATA%\app.kardo.desktop`; the current CI installer is version 0.1.0. No installer was run to avoid an unplanned downgrade or data mutation. Current package install, GUI/backend lifecycle and data retention remain BLOCKED pending a fresh guest or an explicitly approved downgrade test. No application data, installation, security policy or Git state was changed by this evidence capture.
 
 The user then authorized closing only the prior Sandbox and opening a clean one. All old evidence was confirmed present on the host first; prior guest `3c9f2f22-5b49-4f32-957f-4ec35f7bb731` was stopped, and new guest `7e3ac488-faf5-43d9-8dce-87051cf064b2` started. Clean baseline PASS is recorded in `clean-initial-state.txt`. CUA and `wsb connect` both showed host terminal surfaces rather than guest desktop, so the Edge download is waiting for a manual user action. See `sandbox-rollover.txt`; no host user data was removed.
+
+## OmniRoute integration commit and Hosted CI - 2026-11-18
+
+The provider-management implementation was pushed to Private `main` in commit `50459db247cca5609addd8bd943ae198e7d871ad`. Hosted Windows run `44320967017` completed successfully, including backend tests, frozen-backend smoke, frontend build, Rust check, NSIS installer, manifest, and artifact upload. Exact downloaded artifact evidence is in `docs/evidence/sprint-18/run-44320967017/`: installer `Kardo-Setup-x64.exe`, 19,798,357 bytes, SHA-256 `51b20eae489c9f6cf66397e35cf9e3764827ab87d220bbf2750e103143eccd45`, `NotSigned`; it matches the CI manifest and source commit. This test artifact was not installed and is not a release.
+
+The real host OmniRoute read-only `doctor --json` reported a `STORAGE_ENCRYPTION_KEY` warning and exited 1. No warning detail or key was printed. Do not submit a real upstream API key until the target OmniRoute service's storage encryption is configured and any existing stored provider credentials are safely migrated/backed up. Sprint 18 remains IN_PROGRESS; OAuth, live provider inference, managed clean install/runtime, and other release acceptance are still open.
+
+## OmniRoute current acceptance snapshot - 2026-11-18
+
+This snapshot supersedes the initial provider-management FAIL row above, but does not close Sprint 18.
+
+| Criterion | Current result | Evidence / remaining action |
+|---|---|---|
+| OmniRoute present in a clean Windows install | FAIL | Clean Sandbox has no OmniRoute runtime; Kardo does not provision or lifecycle-manage it. |
+| Kardo Settings API-key provider management | PASS (code/build scope only) | Six UI entries: OpenAI API, Google AI Studio, Vertex, NVIDIA, OpenRouter, Ollama. CRUD, explicit adoption, rotation, test and model listing are implemented. This does not mean every OmniRoute provider is exposed. |
+| Kardo-to-OmniRoute management synchronization | PASS (fixtures); UNKNOWN (authenticated live instance) | 28 targeted tests cover CRUD, redaction, ownership and compensation. Actual host rejects unauthenticated listing (401); no admin token was used for a live write. |
+| Management/inference credential separation | PASS (implementation/fixtures); UNKNOWN (installed DPAPI end-to-end) | Separate current-user DPAPI files/purpose entropy; actual provider credential not entered. |
+| Provider OAuth initiated in Kardo | NOT IMPLEMENTED | Codex, Copilot and Antigravity provider OAuth are not exposed. The separate Gemini Notebook OAuth is unrelated. |
+| Provider-secret at-rest encryption on target OmniRoute | BLOCKED | Read-only `omniroute doctor --json` exits 1 and reports `STORAGE_ENCRYPTION_KEY`; resolve safely on the target service before any upstream secret is submitted. |
+| Real account connection and inference | BLOCKED / NOT TESTED | No user-owned secret used. After encryption is verified, user must enter credentials in Kardo Settings and authorize one quota-safe short request. |
+| OmniRoute panel-free setup | FAIL | An admin-scoped management Access Token must currently be provisioned once in OmniRoute Settings. |
+
+Other Sprint 18 release criteria remain open: clean current-package install/lifecycle, online/offline installer matrix, installed task/resume and memory persistence, and full release-candidate acceptance. Sprint 18 remains IN_PROGRESS; Sprint 19 NOT STARTED. No release was created.
+
+### Safe user entry sequence
+
+1. First verify/configure at-rest encryption for the exact OmniRoute instance using its supported deployment method, with existing credentials backed up/migrated safely. Do not paste a key into Kardo until this check is clean.
+2. Create an OmniRoute management Access Token with `admin` scope in OmniRoute Settings → Access Tokens; enter it only in KARDO Settings → OmniRoute management credential. This one-time panel step is currently unavoidable.
+3. Enter the chosen provider's API key only into its provider-specific secure field in KARDO Settings. Vertex may additionally require project/location configuration; Ollama needs no cloud API key.
+4. If Kardo catalog/inference is also required, enter the separate OmniRoute inference credential in the existing inference field. Never reuse the admin token there.
+5. Run connection test/model discovery first. For a real inference, select a model/request with known acceptable quota or cost; credentials must never be sent in chat, terminal, or logs.

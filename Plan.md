@@ -648,3 +648,13 @@ The previous gap note is historical and is superseded for API-key provider manag
 ### Sprint 18 update - provider management implementation checkpoint (2026-11-18)
 
 The preceding gap note is historical and is superseded for API-key provider management: KARDO Settings/backend now implement a tested management-token and provider-account API surface for the six provider types in the UI. The host OmniRoute 3.8.53 health endpoint is healthy; unauthenticated `GET /api/providers` returns 401. Fixture tests and build checks pass. No live credential was used. The management credential requires admin scope and currently must be provisioned once in the OmniRoute panel. Provider OAuth, real authenticated account mutation/inference, provider-secret at-rest encryption verification, and clean install/start/stop of an owned OmniRoute runtime remain open. Sprint 18 stays IN_PROGRESS; Sprint 19 is NOT STARTED. See `tasks/SPRINT-18.md` and `docs/omniroute-integration.md`.
+
+### Sprint 18 Hosted build for provider-management commit - 2026-11-18
+
+Commit `50459db247cca5609addd8bd943ae198e7d871ad` is pushed to Private `main`. Hosted Windows run [44320967017](https://github.com/serhankoral/kardo/actions/runs/44320967017) passed backend tests, frozen-backend smoke, frontend build, Rust check, NSIS installer, manifest, and artifact upload. Downloaded installer is 19,798,357 bytes, SHA-256 `51b20eae489c9f6cf66397e35cf9e3764827ab87d220bbf2750e103143eccd45`, NotSigned, matching the run manifest. Evidence: `docs/evidence/sprint-18/run-44320967017/`. It is a test artifact, not installed or released.
+
+A current read-only OmniRoute `doctor --json` check exited 1 and reported the `STORAGE_ENCRYPTION_KEY` warning; no key value/details were displayed. Real provider keys remain blocked until encryption status and any existing credential migration are handled safely. This CI result does not provide a live provider, OAuth, clean OmniRoute runtime or final Sprint 18 acceptance. Sprint 18 remains IN_PROGRESS; Sprint 19 NOT STARTED.
+
+### Sprint 18 OmniRoute acceptance status (2026-11-18)
+
+KARDO now implements tested API-key provider management for six Settings entries through OmniRoute 3.8.53 management API calls. The Hosted Windows build for `50459db` passed. The clean-Sandbox OmniRoute runtime, provider-specific OAuth, panel-free token provisioning, authenticated live synchronization, and real provider request remain unmet or blocked. The host's read-only doctor check reported `STORAGE_ENCRYPTION_KEY`; do not enter real provider secrets until the target service's stored-secret encryption/migration is safe. Sprint 18 remains IN_PROGRESS and Sprint 19 NOT STARTED. The current evidence matrix and safe credential sequence are in `tasks/SPRINT-18.md`.
