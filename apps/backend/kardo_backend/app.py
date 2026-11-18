@@ -829,8 +829,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         }
         if body.api_key is not None:
             payload["apiKey"] = body.api_key
-        if body.provider_specific_data is not None:
-            payload["providerSpecificData"] = body.provider_specific_data
+        provider_specific_data = dict(body.provider_specific_data or {})
+        if body.provider == "ollama-local":
+            provider_specific_data.setdefault("baseUrl", body.url)
+        if body.provider_specific_data is not None or body.provider == "ollama-local":
+            payload["providerSpecificData"] = provider_specific_data
         try:
             created = client.create_provider_connection(payload)
         except OmniRouteError as error:
@@ -880,7 +883,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     ) -> dict[str, object]:
         with connect(configuration.database_path) as connection:
             owned = connection.execute(
-                "SELECT display_name FROM omniroute_managed_connections WHERE connection_id = ?",
+                "SELECT provider, display_name FROM omniroute_managed_connections WHERE connection_id = ?",
                 (connection_id,),
             ).fetchone()
         if owned is None:
@@ -890,8 +893,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             payload["url"] = body.url
         if body.api_key is not None:
             payload["apiKey"] = body.api_key
-        if body.provider_specific_data is not None:
-            payload["providerSpecificData"] = body.provider_specific_data
+        provider_specific_data = body.provider_specific_data
+        if owned["provider"] == "ollama-local" and body.url is not None:
+            provider_specific_data = dict(provider_specific_data or {})
+            provider_specific_data.setdefault("baseUrl", body.url)
+        if provider_specific_data is not None:
+            payload["providerSpecificData"] = provider_specific_data
         try:
             client = omniroute_management_client()
             updated = client.update_provider_connection(connection_id, payload) if payload else {}

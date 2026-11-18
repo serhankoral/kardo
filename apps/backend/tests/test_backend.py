@@ -237,6 +237,10 @@ class ApiTests(unittest.TestCase):
                     self.assertEqual((await client.get("/api/omniroute/provider-connections")).status_code, 401)
 
                     class FakeManagementClient:
+                        next_created_id = "kardo-1"
+                        created_payload = None
+                        updated_payload = None
+
                         def __init__(self, *, management_token: str) -> None:
                             self.management_token = management_token
 
@@ -250,10 +254,12 @@ class ApiTests(unittest.TestCase):
 
                         def create_provider_connection(self, payload):
                             self.created_payload = payload
-                            self.management_token = payload["apiKey"]
-                            return {"id": "kardo-1", "provider": payload["provider"], "name": payload["name"], "url": payload["url"], "apiKey": payload.get("apiKey"), "providerSpecificData": payload.get("providerSpecificData")}
+                            self.__class__.created_payload = payload
+                            self.management_token = payload.get("apiKey", self.management_token)
+                            return {"id": self.__class__.next_created_id, "provider": payload["provider"], "name": payload["name"], "url": payload["url"], "apiKey": payload.get("apiKey"), "providerSpecificData": payload.get("providerSpecificData")}
 
                         def update_provider_connection(self, connection_id, payload):
+                            self.__class__.updated_payload = payload
                             return {"id": connection_id, "provider": "gemini", "name": "changed", "url": payload.get("url", "https://example.invalid")}
 
                         def delete_provider_connection(self, connection_id):
@@ -287,6 +293,27 @@ class ApiTests(unittest.TestCase):
                         self.assertEqual(created.status_code, 200)
                         self.assertNotIn("fixture-provider-secret", created.text)
                         self.assertNotIn("fixture-vertex-private", created.text)
+                        FakeManagementClient.next_created_id = "ollama-1"
+                        ollama_created = await client.post("/api/omniroute/provider-connections", headers=headers, json={
+                            "provider": "ollama-local", "name": "local test", "url": "http://127.0.0.1:11434/v1",
+                        })
+                        self.assertEqual(ollama_created.status_code, 200)
+                        self.assertEqual(FakeManagementClient.created_payload["providerSpecificData"], {
+                            "baseUrl": "http://127.0.0.1:11434/v1",
+                        })
+                        ollama_updated = await client.patch(
+                            "/api/omniroute/provider-connections/ollama-1", headers=headers,
+                            json={"url": "http://127.0.0.1:11435/v1"},
+                        )
+                        self.assertEqual(ollama_updated.status_code, 200)
+                        self.assertEqual(FakeManagementClient.updated_payload["providerSpecificData"], {
+                            "baseUrl": "http://127.0.0.1:11435/v1",
+                        })
+                        ollama_removed = await client.delete(
+                            "/api/omniroute/provider-connections/ollama-1", headers=headers,
+                        )
+                        self.assertEqual(ollama_removed.status_code, 200)
+                        FakeManagementClient.next_created_id = "kardo-1"
                         missing_key = await client.post("/api/omniroute/provider-connections", headers=headers, json={
                             "provider": "openai", "name": "no key", "url": "https://api.openai.com/v1",
                         })

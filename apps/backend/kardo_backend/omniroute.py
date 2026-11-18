@@ -348,7 +348,12 @@ class OmniRouteClient:
         # Restrict this response to status/error text. Never surface unknown values that
         # could contain credentials or provider response bodies.
         result: dict[str, object] = {}
-        for key in ("success", "status", "latencyMs", "modelCount"):
+        success = value.get("success")
+        if not isinstance(success, bool):
+            success = value.get("valid")
+        if isinstance(success, bool):
+            result["success"] = success
+        for key in ("status", "latencyMs", "modelCount"):
             item = value.get(key)
             if isinstance(item, bool):
                 result[key] = item

@@ -187,6 +187,31 @@ class OmniRouteTests(unittest.TestCase):
         self.assertNotIn(secret, str(denied.exception))
         self.assertNotIn("provider-key-secret", str(denied.exception))
 
+    def test_provider_connection_test_maps_valid_and_keeps_response_allowlist(self) -> None:
+        secret = "provider-response-secret"
+        _State.body = {
+            "valid": True,
+            "latencyMs": 31,
+            "diagnosis": {"source": "upstream", "details": secret},
+            "error": secret,
+        }
+        client = OmniRouteClient(
+            self.base, management_token="fixture-write-token", timeout_seconds=1,
+        )
+
+        result = client.test_provider_connection("conn-test")
+
+        self.assertEqual(result, {"success": True, "latencyMs": 31})
+        self.assertEqual(_State.path, "/api/providers/conn-test/test")
+        self.assertEqual(_State.request_body, {})
+        self.assertNotIn(secret, json.dumps(result))
+
+        _State.body = {"valid": False, "latencyMs": 12, "diagnosis": {"details": secret}}
+        self.assertEqual(
+            client.test_provider_connection("conn-test"),
+            {"success": False, "latencyMs": 12},
+        )
+
     def test_completion_reconciles_verified_route_headers_and_body_usage(self) -> None:
         _State.body = {
             "model": "provider/model-alias",
