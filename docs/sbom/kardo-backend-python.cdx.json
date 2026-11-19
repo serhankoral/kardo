@@ -236,6 +236,34 @@
     },
     {
       "bom-ref": "requirements-L7",
+      "description": "Python SDK for GitHub Copilot CLI",
+      "externalReferences": [
+        {
+          "comment": "from packaging metadata Project-URL: Repository",
+          "type": "vcs",
+          "url": "https://github.com/github/copilot-sdk"
+        },
+        {
+          "comment": "from packaging metadata Project-URL: Homepage",
+          "type": "website",
+          "url": "https://github.com/github/copilot-sdk"
+        }
+      ],
+      "name": "github-copilot-sdk",
+      "purl": "pkg:pypi/github-copilot-sdk@1.0.34",
+      "type": "library",
+      "version": "1.0.34",
+      "licenses": [
+        {
+          "license": {
+            "acknowledgement": "declared",
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "bom-ref": "requirements-L8",
       "description": "A pure-Python, bring-your-own-I/O implementation of HTTP/1.1",
       "externalReferences": [
         {
@@ -258,7 +286,7 @@
       ]
     },
     {
-      "bom-ref": "requirements-L8",
+      "bom-ref": "requirements-L9",
       "description": "A minimal low-level HTTP client.",
       "externalReferences": [
         {
@@ -291,7 +319,7 @@
       ]
     },
     {
-      "bom-ref": "requirements-L9",
+      "bom-ref": "requirements-L10",
       "description": "The next generation HTTP client.",
       "externalReferences": [
         {
@@ -335,7 +363,7 @@
       ]
     },
     {
-      "bom-ref": "requirements-L10",
+      "bom-ref": "requirements-L11",
       "description": "Internationalized Domain Names in Applications (IDNA)",
       "externalReferences": [
         {
@@ -368,7 +396,7 @@
       ]
     },
     {
-      "bom-ref": "requirements-L11",
+      "bom-ref": "requirements-L12",
       "description": "OpenTelemetry Python API",
       "externalReferences": [
         {
@@ -396,7 +424,7 @@
       ]
     },
     {
-      "bom-ref": "requirements-L12",
+      "bom-ref": "requirements-L13",
       "description": "Data validation using Python type hints",
       "externalReferences": [
         {
@@ -439,7 +467,7 @@
       ]
     },
     {
-      "bom-ref": "requirements-L13",
+      "bom-ref": "requirements-L14",
       "description": "Core functionality for Pydantic validation and serialization",
       "externalReferences": [
         {
@@ -477,7 +505,40 @@
       ]
     },
     {
-      "bom-ref": "requirements-L14",
+      "bom-ref": "requirements-L15",
+      "description": "Extensions to the standard Python datetime module",
+      "externalReferences": [
+        {
+          "comment": "from packaging metadata Project-URL: Documentation",
+          "type": "documentation",
+          "url": "https://dateutil.readthedocs.io/en/stable/"
+        },
+        {
+          "comment": "from packaging metadata Project-URL: Source",
+          "type": "other",
+          "url": "https://github.com/dateutil/dateutil"
+        },
+        {
+          "comment": "from packaging metadata Project-URL: Homepage",
+          "type": "website",
+          "url": "https://github.com/dateutil/dateutil"
+        }
+      ],
+      "name": "python-dateutil",
+      "purl": "pkg:pypi/python-dateutil@4.0.0",
+      "type": "library",
+      "version": "4.0.0",
+      "licenses": [
+        {
+          "license": {
+            "acknowledgement": "declared",
+            "id": "BSD-3-Clause"
+          }
+        }
+      ]
+    },
+    {
+      "bom-ref": "requirements-L16",
       "description": "The little ASGI library that shines.",
       "externalReferences": [
         {
@@ -520,7 +581,7 @@
       ]
     },
     {
-      "bom-ref": "requirements-L15",
+      "bom-ref": "requirements-L17",
       "description": "Runtime typing introspection tools",
       "externalReferences": [
         {
@@ -558,7 +619,7 @@
       ]
     },
     {
-      "bom-ref": "requirements-L16",
+      "bom-ref": "requirements-L18",
       "description": "Backported and Experimental Type Hints for Python 3.9+",
       "externalReferences": [
         {
@@ -606,7 +667,45 @@
       ]
     },
     {
-      "bom-ref": "requirements-L17",
+      "bom-ref": "requirements-L19",
+      "description": "Provider of IANA time zone data",
+      "externalReferences": [
+        {
+          "comment": "from packaging metadata Project-URL: Documentation",
+          "type": "documentation",
+          "url": "https://tzdata.python.org"
+        },
+        {
+          "comment": "from packaging metadata Project-URL: Bug Reports",
+          "type": "issue-tracker",
+          "url": "https://github.com/python/tzdata/issues"
+        },
+        {
+          "comment": "from packaging metadata Project-URL: Source",
+          "type": "other",
+          "url": "https://github.com/python/tzdata"
+        },
+        {
+          "comment": "from packaging metadata: Home-page",
+          "type": "website",
+          "url": "https://github.com/python/tzdata"
+        }
+      ],
+      "name": "tzdata",
+      "purl": "pkg:pypi/tzdata@2026.6",
+      "type": "library",
+      "version": "2026.6",
+      "licenses": [
+        {
+          "license": {
+            "acknowledgement": "declared",
+            "id": "Apache-2.0"
+          }
+        }
+      ]
+    },
+    {
+      "bom-ref": "requirements-L20",
       "description": "The lightning-fast ASGI server.",
       "externalReferences": [
         {
@@ -673,7 +772,16 @@
       "ref": "requirements-L17"
     },
     {
+      "ref": "requirements-L18"
+    },
+    {
+      "ref": "requirements-L19"
+    },
+    {
       "ref": "requirements-L2"
+    },
+    {
+      "ref": "requirements-L20"
     },
     {
       "ref": "requirements-L3"
@@ -714,7 +822,7 @@
       },
       {
         "name": "kardo:reproducible-input-sha256",
-        "value": "d817dc5f127c4a29c7d405f6e80f9e3289220971168c2394018d0ecb58528b2a"
+        "value": "2176bb8993e39fba1ea7c225aca757f23cebbb1f3a51c5fa5af60e01e2ba863d"
       },
       {
         "name": "kardo:dependency-graph",
@@ -828,5 +936,5 @@
   "$schema": "http://cyclonedx.org/schema/bom-1.6.schema.json",
   "bomFormat": "CycloneDX",
   "specVersion": "1.6",
-  "serialNumber": "urn:uuid:16083b88-d181-5f92-9262-30c5aeaa473f"
+  "serialNumber": "urn:uuid:4298cdc6-1f60-5398-b82a-c1a59b87e8aa"
 }

@@ -102,3 +102,39 @@ The Sandbox Edge download for run `44178302166` is verified: ZIP SHA-256 `70AEB9
 The user authorized stopping only the previous Sandbox after its evidence was verified on the host, then starting a clean Sandbox. Preserve all host evidence and do not stop the new guest without user direction. The prior guest was stopped; new Sandbox ID is `7e3ac488-faf5-43d9-8dce-87051cf064b2`. Read-only baseline PASS is `docs/evidence/sprint-18/sandbox-run-44178302166/clean-initial-state.txt`: Windows 11 Enterprise 26100, no Kardo install/data, uninstall registration, or running Kardo process.
 
 The Sandbox guest display is inaccessible through CUA and `wsb connect` surfaced the host terminal. Do not repeat those UI methods. User must use Edge in the visible guest to sign into GitHub and download run `44178302166` artifact `14371807608`. Stop if any security warning appears; do not bypass. After the user confirms the download, verify guest ZIP/EXE hashes and ZoneId, then ask for action-time confirmation immediately before launching the unsigned installer. Sprint 18 remains IN_PROGRESS; no release.
+
+## Sprint 18 local OmniRoute host checkpoint (2026-11-18)
+
+The host OmniRoute 3.8.53 data-dir key was configured persistently using the already-existing key after protected backup; the active configuration is loopback-only. The user explicitly approved correcting ACLs on `C:\Users\Serhan\.omniroute` and `%APPDATA%\omniroute` for Serhan, SYSTEM, and Administrators. Doctor confirmed encrypted sample decryption and SQLite integrity after restart; populated provider credential fields were migrated via OmniRoute's update API and verified encrypted. Do not treat the `Test` gateway API key (`manage` scope) as an `admin` Access Token. This is host-level evidence only; Kardo Settings live synchronization, provider inference, and clean Sandbox provisioning remain open. Keep Sprint 18 IN_PROGRESS until the full task matrix passes.
+
+## Sprint 18 live bridge checkpoint (2026-11-18)
+
+Later live evidence supersedes the host-only checkpoint above: Kardo's FastAPI management bridge completed a reversible local Ollama lifecycle with secret redaction and returned the true `valid` result as success after a compatibility fix. A short local inference also passed with the separate inference-only credential. These checks did not launch the packaged desktop UI or complete clean Sandbox/release acceptance; keep Sprint 18 IN_PROGRESS until its full matrix passes.
+
+Provider ownership follow-up rejects duplicate-key provider upserts, fails closed when the key mask is absent, and avoids deleting an already tracked provider after an ID collision; focused tests pass. The current Sandbox window is minimized and inaccessible through the documented CUA API. Await visible guest access to continue current-artifact acceptance; do not bypass warnings. Sprint 18 remains IN_PROGRESS.
+
+Supporting backend checks for task/resume and memory passed 22 tests; installed-app persistence remains UNKNOWN pending packaged UI restart verification. The user will restore Sandbox visibility and complete the artifact download.
+
+The installed OmniRoute GitHub OAuth device-code route is its own client/database flow; do not infer Kardo authorization from its presence. Kardo now has a fixture-tested, tool-free official Copilot SDK connectivity probe; live OAuth/connection and task execution are still unverified/unintegrated.
+
+## OmniRoute external runtime packaging guardrail — 2026-11-18
+
+The pinned OmniRoute 3.8.53 upstream package declares MIT but carries 177 npm dependencies and release-specific lifecycle scripts. Do not install it globally, run npm package lifecycle scripts, or silently grant script allowlists as part of Kardo setup. Any app-owned installer must pin and verify the full runtime/dependency artifact, preserve required notices, isolate its data/keys from host OmniRoute, and supervise/rollback its own process before clean-install acceptance can pass. See `docs/omniroute-integration.md`.
+
+## OAuth integration boundaries
+
+- Use only provider-documented OAuth and SDK interfaces. Keep each provider's token store isolated and never import credentials from another CLI/app or OmniRoute's private database.
+- A GitHub Copilot OAuth account connection is not Copilot SDK execution or an OmniRoute provider account. Keep those states distinct in code, UI, and acceptance evidence.
+- Do not implement Google Antigravity access through third-party flows while its published terms prohibit it.
+
+## Sprint 18 environment boundary update — 2026-11-19
+
+Keep the developer-host OmniRoute and Sandbox guest strictly separate. Current host data uses C:\Users\Serhan\.omniroute\.env; the npm module .env is inactive for STORAGE_ENCRYPTION_KEY and its separate ACL was not changed. Do not copy host keys, provider credentials, or host API endpoints into the Sandbox. The v3.8.54 guest executable was user-started, but its local 127.0.0.1:20128 listener did not respond; do not mark Sandbox connectivity PASS from process presence alone. Do not bypass Edge reputation warnings or Windows Application Control. A guest PowerShell shortcut opened an Administrator shell; it was closed without commands. Continue only through an unprivileged guest install route or a user-approved elevation, and do not change the host OmniRoute installation.
+
+Hook follow-up: read-only logs attribute the 2026-11-18 repeated after_agent/legacy_notify failure to stale process state; current hook files have no active legacy entry and no match is logged on 2026-11-19. Preserve the active Codex session; do not force-terminate or alter global hooks without fresh evidence.
+
+
+
+### OmniRoute desktop-window follow-up — 2026-11-19
+
+After the initial local-port refusal, the OmniRoute title window appeared in Sandbox with a blank black WebView; waiting and Ctrl+R did not make the dashboard usable. The three background processes are not evidence of a healthy service. Guest port 20128 remains unverified/unavailable; do not mark the install/connectivity criterion PASS. Full evidence: `docs/evidence/sprint-18/revalidation-2026-11-19-omniroute-host-and-sandbox.md`.

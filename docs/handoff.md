@@ -446,3 +446,211 @@ Next user-only step for a live provider test: configure/confirm OmniRoute storag
 ## Sprint 18 OmniRoute current user action gate - 2026-11-18
 
 Latest acceptance assessment is in `tasks/SPRINT-18.md`. API-key provider management is implemented for the six UI entries and hosted build passed, but no real credentials were used. Do not request a provider key yet: the target host OmniRoute Doctor reported `STORAGE_ENCRYPTION_KEY`. First have the user verify/configure encryption and safely handle any existing stored credentials. Then the user may enter an `admin`-scope management token and provider key only in KARDO Settings; the one-time admin-token panel step and provider-specific OAuth remain gaps. No credential should be sent through chat or terminal. Live provider inference remains blocked pending user-controlled credential entry and an explicitly quota-safe request. Keep Sprint 18 IN_PROGRESS and Sprint 19 NOT STARTED.
+
+## Sprint 18 live OmniRoute host security remediation - 2026-11-18
+
+User-authorized local changes: backed up the active OmniRoute SQLite database, CLI history/token metadata, and prior AppData environment file under the protected, Git-ignored `E:\Kardo\.tools\omniroute-backup-*` directory before changing configuration. Recovered the already-existing 64-hex storage key from the AppData OmniRoute environment file; did not rotate it. Added it to the active `C:\Users\Serhan\.omniroute\.env` and set `OMNIROUTE_SERVER_HOST=127.0.0.1`, protected the active data/config roots with ACLs for Serhan, SYSTEM, and Administrators after the user explicitly approved that ACL scope, and gracefully restarted OmniRoute 3.8.53. The package-level blank key is ignored in favor of the active data-dir key.
+
+Post-restart evidence: `omniroute doctor --no-liveness` reported 7 OK, 45 warnings, 0 failures; its encryption check confirmed encrypted credential samples decrypt. SQLite `quick_check` passed. The listener is bound only to `127.0.0.1`; health returned HTTP 200. Unauthenticated provider listing returned 401. The active `Test` credential is an `api_keys` gateway API key with `manage`, `self:usage`, and `self:account-quota` scopes, not an Access Token and not `admin`; an authenticated read-only provider listing returned HTTP 200 with 13 connections, and `/v1/models` returned HTTP 200 with 893 models. No inference was sent.
+
+Used OmniRoute's local provider update API to encrypt all populated provider credential fields in place while preserving each account's current name. Final database check: API-key records 3/3 encrypted; provider `api_key` 3/3, `access_token` 10/10, `refresh_token` 9/9, and `id_token` 2/2 encrypted; the three non-empty nested provider-specific credential fields were encrypted. SQLite `quick_check` still passed. No credential value was printed or committed.
+
+Initial host-only checkpoint (superseded by the live Kardo bridge and local inference checkpoints in tasks/SPRINT-18.md): at that point no Kardo Settings live write or provider inference had been performed. The Test key was correctly classified as a manage-scope gateway API key, not an admin Access Token. Current live results are recorded in the later checkpoint.
+
+Hook diagnosis: current global `notify` still invokes `codex-computer-use.exe turn-ended`; latest `codex_core::hook_runtime` record is `legacy_notify` failure with Windows error 206 (filename/extension too long). The turn continues after the warning. The failing global notify entry was removed after backing up `C:\Users\Serhan\.codex\config.toml` to the protected `E:\Kardo\.tools\codex-config-backup-20261118\config.toml`. This takes effect on a future Codex launch; the active Codex process was not stopped, so warnings may continue until then. The legacy computer-use turn-ended notification is disabled by this workaround.
+
+## Sprint 18 live Kardo bridge and local inference - 2026-11-18
+
+Live credentials remained separate: the existing `Test` gateway key (`manage` scope) authenticated management; the distinct existing `Omni` key (`self:usage` scope) authenticated inference. Neither value was logged. Kardo's FastAPI backend was exercised with a temporary isolated profile and its real Windows DPAPI credential store. Authenticated save/list succeeded; 13 connections were listed with credential fields suppressed. A temporary Kardo-created Ollama account completed create, rename, connection validation, one-model discovery, and delete; provider count returned to 13 with no test row remaining. A separate fake-key OpenAI test account completed create, key rotation, secret redaction, and delete; no existing account was overwritten.
+
+The live Ollama test exposed two compatibility gaps and both were fixed: OmniRoute returns `valid` rather than `success` for provider health checks, and Kardo-created Ollama rows require `providerSpecificData.baseUrl`. Kardo now maps the safe boolean to `success` and sets/updates `baseUrl` from the submitted loopback URL when omitted. The UI management-key prompt now accepts `manage` or `admin` scope.
+
+One real local inference passed through Kardo's `OmniRouteClient`: `ollama/qwen2.5:1.5b` via Ollama returned `KARDO LOCAL TEST PASSED`; 40 input and 8 output tokens. OmniRoute reported `$0.0000000000` cost and `free_or_unpriced`; its local estimate was `$0.000008000000`. No cloud provider inference was issued.
+
+Verification: OmniRoute client module 19/19 unittest tests passed; the focused backend provider-management test passed; desktop `npm run build` passed; `git diff --check` passed. Final host DB check: 13 provider rows, no temporary Kardo test rows, API-key records 3/3 encrypted, provider API keys 3/3, access tokens 10/10, refresh tokens 9/9, SQLite quick_check `ok`, health `healthy`.
+
+The live test used Kardo's backend API with temporary DPAPI storage; it did not launch the packaged desktop UI. Clean Sandbox provisioning/current installer UI acceptance, installed task/resume, installed memory persistence, online/offline installer matrix, and Kardo provider OAuth remain open. Sprint 18 stays IN_PROGRESS; Sprint 19 NOT STARTED. No commit, push, or release was made.
+
+### Current handoff - 2026-11-18
+
+Latest provider-management follow-up prevents duplicate-key upserts and remote-ID collision deletion; focused coverage passed (19 OmniRoute adapter tests plus one backend test). Supporting task/resume and memory suites also passed 22 backend tests; installed-app restart persistence remains UNKNOWN. The user now reports the current artifact was downloaded, but CUA still cannot expose the guest: Sandbox accessibility is unavailable and the screenshot shows the host Codex window. The only readable hash/MOTW record is from the earlier guest at 08:43 UTC, so this new download remains unverified. Keep install acceptance BLOCKED until a visible guest surface or fresh guest evidence is available; do not launch past any Windows security warning. Online/offline matrix, provider OAuth, and final acceptance remain open. No new commit/push/release.
+
+OAuth audit confirms OmniRoute 3.8.53 has its own GitHub device-code endpoint, but Kardo does not reuse OmniRoute's configured OAuth client or call that route. The official Copilot SDK user-login option is documented as a future supported integration path; it remains unimplemented.
+
+## Current Sandbox artifact verification — 2026-11-18
+
+This supersedes the earlier handoff note that the new Sandbox download was unverified. The user completed the download in Sandbox Edge for successful private GitHub Actions run `44325001847` (source commit `202b498f2af6d11c45610cdc1274123049cce119`). The downloaded ZIP is 19,785,836 bytes, SHA-256 `E762D29C7D98EEBA4BAD69D25C931A41F0EBA8A58FAE438701EC4C09399DCB9`, and has `ZoneId=3`; its SHA-256 matches the digest prefix displayed on the CI artifact. The extracted installer is 19,797,562 bytes, SHA-256 `0D70110BC2A5041F296CCA017BF1945043C790C8D55BB1CCBD008C9CF0A24BE2`, also `ZoneId=3`, and Authenticode `NotSigned`. Its size and hash exactly match the ZIP manifest. No installer was launched. The user has been asked to confirm launching this specific unsigned installer inside Windows Sandbox; stop if Windows presents a security warning.
+
+### Copilot SDK authentication path audit — 2026-11-18
+
+Current GitHub documentation describes the signed-in-user method as a prior Copilot CLI GitHub device-flow login whose credentials are stored securely and then consumed by the SDK. The documented Python SDK stages its matching runtime locally (or downloads it on first use); the SDK manages the runtime child process. Kardo has neither the SDK/runtime nor an implemented Copilot sign-in/runtime adapter, and no GitHub authorization occurred in this audit. This is a viable official integration path to implement and package, but it is not a Kardo OAuth completion or a test pass. Preserve the user-owned login boundary and do not inspect/copy credentials from another application's store. Sources: https://docs.github.com/en/copilot/how-tos/copilot-sdk/auth/authenticate ; https://docs.github.com/en/copilot/how-tos/copilot-sdk/setup/bundled-cli .
+
+### OmniRoute Copilot OAuth flow excluded from Kardo integration — 2026-11-18
+
+Review of the installed 3.8.53 source found a product-specific `CopilotPolicyStep` shown before GitHub device-code OAuth. Its GitHub provider then calls `https://api.github.com/copilot_internal/v2/token` using the device-flow access token. Because this is an internal Copilot endpoint and OmniRoute itself labels the flow policy-ambiguous, Kardo will not proxy or reproduce that flow under the requirement to use only officially supported methods. Use the official GitHub Copilot SDK authentication path instead; its login/runtime integration and packaged availability are still unimplemented and unverified. Source files on the host: `src/shared/components/oauthModal/CopilotPolicyStep.tsx`, `src/shared/components/OAuthModal.tsx`, `src/lib/oauth/providers/github.ts`, and `src/lib/oauth/constants/oauth.ts` in installed OmniRoute 3.8.53. No OAuth flow was started.
+
+Current artifact evidence record: `docs/evidence/sprint-18/current-sandbox-artifact-20261118.md`.
+
+### Copilot SDK login API maturity — 2026-11-18
+
+The current public Python README documents signed-in-user credentials from a prior Copilot CLI login and the OAuth-app token pass-through configuration, but it does not document an SDK-managed device-login method. The generated cross-language `session.accounts.login.begin/advance/cancel` APIs are marked experimental in the official SDK API reference; use of them must not be presented as a stable Python-supported Kardo flow without exact-version Python API evidence and compatibility tests. Do not read another app's credential store. Current integration prerequisite is either a stable official Python login API or a Kardo-owned GitHub OAuth App configuration using the documented OAuth flow, followed by the official SDK with an explicit token. Sources: https://docs.github.com/en/copilot/how-tos/copilot-sdk/auth/authenticate ; https://github.github.com/copilot-sdk-java/1.0.29-preview.9/apidocs/com.github.copilot.java/com/github/copilot/generated/rpc/SessionAccountsLoginApi.html ; https://github.com/github/copilot-sdk/blob/main/python/README.md .
+
+## Current user confirmation — Sandbox artifact downloaded (2026-11-18)
+
+The user confirmed the current CI artifact was downloaded in Sandbox Edge. Refer to `docs/evidence/sprint-18/current-sandbox-artifact-20261118.md` for the ZIP/EXE size, SHA-256, ZoneId, manifest match, and Authenticode results. This supersedes earlier historical notes in this file that say the download is unverified or still pending. The unsigned installer has not been launched; the separately requested launch approval remains pending. Sprint 18 remains IN_PROGRESS and Sprint 19 NOT STARTED.
+
+### Current handoff — downloaded artifact and OmniRoute runtime audit (2026-11-18)
+
+The user confirmed the current Sandbox artifact download; hashes, manifest, MOTW, and unsigned status are documented at `docs/evidence/sprint-18/current-sandbox-artifact-20261118.md`. The installer remains unlaunched pending the separate action-time approval. Official OmniRoute 3.8.53 is declared MIT, but its npm distribution has 177 dependencies and release-specific lifecycle-script requirements. Kardo does not yet pin, verify, isolate, install, supervise, upgrade, or roll back an app-owned OmniRoute runtime. See `docs/omniroute-integration.md`. Sprint 18 remains IN_PROGRESS; Sprint 19 NOT STARTED. No release.
+
+### OAuth status clarification — 2026-11-18
+
+The Codex sign-in control is implemented in Settings through official Codex App Server login with isolated app-owned keyring storage; fixture coverage verifies the flow and token redaction. Live user authorization remains untested. This does not create an OmniRoute Codex provider row. Copilot SDK remains open; Antigravity remains excluded by terms. See the corrected OAuth matrix and evidence references in `tasks/SPRINT-18.md`.
+
+### Candidate source divergence — 2026-11-18
+
+Current Sandbox artifact run `44325001847` matches hosted `origin/main` `202b498`, while local source is `05fe51b` plus dirty provider bridge fixes. Artifact hash/MOTW PASS remains valid for the hosted commit; package acceptance for the current tree remains UNKNOWN. The installer has not been launched. A current-source candidate build/acceptance remains required. See `docs/evidence/sprint-18/current-sandbox-artifact-20261118.md`.
+
+### Current-source build handoff — 2026-11-18
+
+A local current-worktree NSIS candidate now exists at ignored `E:\Kardo\.tools\sprint18-current-candidate\Kardo-Setup-x64.exe`; exact manifest and smoke evidence are recorded in `docs/evidence/sprint-18/local-current-candidate-20261118.md`. Backend smoke passed and `dist` was left untouched. The candidate is unsigned and unlaunched; it still needs clean-Sandbox installation/acceptance. Do not treat the older hosted artifact as equivalent.
+
+### GitHub Copilot OAuth implementation — 2026-11-18
+
+Settings/backend now implement Kardo-owned GitHub OAuth App device authorization, server-side device polling, DPAPI-protected access/refresh tokens, refresh rotation and identity validation. Three fixture/API tests pass, as do desktop build and `cargo check --locked`. The user must configure their own GitHub OAuth App/client ID with Device Flow enabled and authorize it in GitHub; live OAuth is NOT TESTED. The token path is ready for the official Copilot SDK, but SDK runtime/package integration and task/model execution remain open. No Copilot inference occurred. See `tasks/SPRINT-18.md` and `apps/backend/kardo_backend/github_copilot_oauth.py`.
+
+### Current-source candidate after Copilot OAuth — 2026-11-18
+
+The latest local candidate is `.tools/sprint18-copilot-oauth-candidate/Kardo-Setup-x64.exe`, 20,302,881 bytes, SHA-256 `090E4F8A0408BB30FD09003AF023FA957B0BB8593F0143137F70E4BB3A17C6B6`, unsigned. Its backend smoke/build evidence is in `docs/evidence/sprint-18/local-current-candidate-copilot-oauth-20261118.md`. The user transferred the immediately preceding `C8CE…` file; that is superseded and must not be launched. Transfer the latest hash before requesting action-time launch approval. The earlier downloaded CI artifact and prior local candidates have different hashes/source.
+
+## Current-source Sandbox transfer and OAuth boundary — 2026-11-18
+
+The user reports the latest local candidate is on the Sandbox desktop. Expected host SHA-256 is `090e4f8a0408bb30fd09003af023fa957b0bb8593f0143137f70e4bb3a17c6b6`; because CUA cannot read the guest, its identity and security state remain UNKNOWN. No launch/install occurred. Before launch, verify the guest file hash and obtain action-time approval; cancel on any Windows security warning. Codex sign-in and the Kardo-owned GitHub OAuth device-flow connection have fixture evidence; neither has live user authorization. Copilot SDK/runtime execution is not integrated. Do not use OmniRoute's private OAuth route or another app's credential store. Antigravity remains excluded by its terms. Keep Sprint 18 IN_PROGRESS and Sprint 19 NOT STARTED.
+## Current-source Sandbox Application Control result — 2026-11-18
+
+The user reports launching the latest local unsigned candidate from the Sandbox desktop. Windows displayed an Application Control policy block; selecting OK closed the dialog. Guest hash, policy mode, and event evidence remain unverified because CUA cannot access the guest. Do not relaunch or bypass the block. Current candidate install/UI/runtime acceptance remains BLOCKED / NOT TESTED; use a separately authorized/signed test package or policy-approved test environment.
+### GitHub Copilot SDK probe — 2026-11-18
+
+Implemented an opt-in connection probe using the official pinned `github-copilot-sdk==1.0.34` with an explicit token obtained from Kardo's own GitHub OAuth device flow. The SDK runs in `mode="empty"` with no tools, no session persistence, no telemetry, no project files, and a temporary working directory; the probe sends only a canned short connection check and never returns model output or token values. SDK runtime overrides fail closed. This is a connectivity probe, not Copilot task execution, and it has not been tested with a live user authorization.
+
+Verification: complete backend unittest suite 133/133 passed; frontend build passed; `cargo check --locked` passed (pre-existing dead-code warning only); frozen backend smoke passed (loopback health, isolated DB, stdin shutdown, exit 0); `pip check`, `compileall`, and SBOM generation passed. SBOM toolchain required a repair in ignored `.tools` only. `git diff --check` passed; only CRLF advisory warnings were emitted.
+
+A new isolated unsigned NSIS candidate was built: `E:\Kardo\.tools\sprint18-copilot-sdk-candidate\Kardo-Setup-x64.exe`, 23,578,452 bytes, SHA-256 `C9EDB080A1DE6728CF0BE48000838E4983E5DFA867FBB3877862A4D0289DFB0F`, Authenticode `NotSigned`. The prior `dist\Kardo-Setup-x64.exe` remains unchanged at SHA-256 `FA56C1541A106EFC868889C81D62C1A62064D9BA6FAD232F3CC850400D556A57`. Do not transfer or run this unsigned candidate: the user's current Sandbox attempt was blocked by Application Control. No policy changes, retry, commit, push, or release occurred. Sprint 18 stays IN_PROGRESS with install/UI/live OAuth acceptance blocked or untested.
+
+### Windows installer prerequisite audit — 2026-11-18
+
+Source inspection of Tauri's generated NSIS script (`apps/desktop/src-tauri/target/release/nsis/x64/installer.nsi`) confirms `INSTALLWEBVIEW2MODE="downloadBootstrapper"`. If the WebView2 Runtime registry entry is absent, the installer fetches Microsoft's bootstrapper and aborts on download failure. The pinned local Tauri CLI schema describes `offlineInstaller` as embedding the Evergreen standalone runtime (about 127 MB extra) and requiring no network; Windows 11 normally includes WebView2, but this guest's baseline runtime registration was not captured. Tauri's official installer docs corroborate these modes: https://v2.tauri.app/distribute/windows-installer/ and Microsoft's distribution guidance: https://learn.microsoft.com/microsoft-edge/webview2/concepts/distribution.
+
+This is static prerequisite evidence only. No offline install, missing-runtime path, or installer run for the current source candidate has been performed. The online/offline matrix remains UNKNOWN; the default package is not self-contained for offline installation if WebView2 is absent. Copilot SDK's first live probe also requires network to stage its pinned official runtime.
+
+
+## Windows installer test matrix plan — 2026-11-18
+
+Source-confirmed cases A–E, each explicitly marked not run, are in `docs/evidence/sprint-18/windows-install-matrix-plan-20261118.md`. This separates WebView2 provisioning from Copilot SDK's first-run runtime download. Do not infer installation PASS from the source audit.
+
+### Current candidate uninstall-data source audit — 2026-11-18
+
+The current generated NSIS script preserves `%APPDATA%\app.kardo.desktop` and `%LOCALAPPDATA%\app.kardo.desktop` during normal uninstall and upgrades. It offers an explicit “Delete app data” checkbox; the checkbox is created without the checked bit, its state is read on confirmation, and recursive app-data removal runs only when selected outside update mode. Tauri passes the app data path to the backend, and Copilot OAuth/SDK files live under that same data tree. This supports the default-preservation contract at source level; current-candidate runtime uninstall/data-retention remains untested. See `docs/evidence/sprint-18/current-uninstall-data-audit-20261118.md`.
+
+## Current SDK candidate Sandbox transfer — 2026-11-18
+
+The user reports copying `.tools/sprint18-copilot-sdk-candidate/Kardo-Setup-x64.exe` (expected host SHA-256 `C9EDB080A1DE6728CF0BE48000838E4983E5DFA867FBB3877862A4D0289DFB0F`) to the Windows Sandbox desktop. The user confirmed this is the same Sandbox that blocked the earlier unsigned installer. CUA still exposes only the Windows Sandbox host window, not the guest desktop, so the guest file/hash/policy state is unverified. The user has not reported launching the new file. Do not retry this candidate in the same Sandbox or alter security policy. Resume only with a different policy-approved clean VM or a trusted signed artifact.
+
+### Upstream OmniRoute release recheck — 2026-11-18
+
+The official OmniRoute Releases page now lists v3.8.54 as the latest release, published 2026-11-17; the host remains on 3.8.53 and all live bridge/security evidence is for 3.8.53. No host upgrade or clean-Sandbox install was performed. For an app-owned runtime, do not silently switch the tested 3.8.53 pin to 3.8.54: audit the exact 3.8.54 Windows artifact, license/runtime closure, migrations, management API compatibility, and lifecycle first. Existing v3.8.53 licensing/install-script notes do not automatically transfer to 3.8.54. Source: https://github.com/cheaper-inference/OmniRoute/releases .
+
+## User-requested fresh Sandbox — CUA control unavailable — 2026-11-18
+
+The user asked me in Turkish to open a new Windows Sandbox, then they would copy the candidate. I attempted via the documented CUA app controls. `getState()` lists the Windows Sandbox host window, but `getApp({windowId:4849830})` reports accessibility unavailable; its screenshot returned the Codex window rather than a verifiable guest. `computer.launch_app` with the Windows Sandbox app ID was rejected as not launchable, and using `C:\Windows\System32\WindowsSandbox.exe` returned “launched app did not expose a targetable window.” I did not close the existing guest or run any candidate. No policy/settings were changed. The guest copy remains unverified; the host candidate remains at `.tools/sprint18-copilot-sdk-candidate/Kardo-Setup-x64.exe` SHA-256 `C9EDB080A1DE6728CF0BE48000838E4983E5DFA867FBB3877862A4D0289DFB0F`.
+
+Next step: the user must open a fresh Sandbox from Windows Start (`Start` → search `Windows Sandbox` → open). If the prior Sandbox is open, closing it discards its guest-only contents (the host candidate/evidence remain); then open Windows Sandbox again. A new Sandbox uses the same host policy, so the unsigned candidate may still be blocked. Stop at any Application Control/security message; do not weaken policy. Current-source install/UI acceptance remains blocked/unverified.
+
+### Current-source Sandbox install update — 2026-11-18
+
+The user reports a successful Kardo installation in a fresh Sandbox opened with `Kardo-Sprint18-Clean-Sandbox.wsb`. The read-only mapped host installer hash is verified as `C9EDB080A1DE6728CF0BE48000838E4983E5DFA867FBB3877862A4D0289DFB0F`; guest-side identity and install UI were not observed. This supersedes earlier statements that this SDK candidate remained unlaunched, but does not verify first launch or application behavior. Ask the user to open the installed Kardo app inside this Sandbox, report the version and visible first-run screen, and keep the guest open until captured. Do not rerun the installer. Sprint 18 remains IN_PROGRESS; remaining acceptance is documented in `tasks/SPRINT-18.md`.
+
+### Version observation — 2026-11-19
+
+The user reports that Kardo opens to its own screen, but the UI has no version label. Windows file properties showed `0.1.0.0`; source and staged installer metadata are `0.1.0`, which is consistent, but the exact inspected installed EXE is unspecified and no hash/screenshot is available. Do not claim binary identity from this alone. The first visible screen is user-reported. Continue with installed task/resume and non-sensitive memory persistence checks; record the absence of an in-app version indicator as a usability gap.
+
+### Local backend observation — 2026-11-19
+
+The user reports installing from the WSB-mapped Desktop folder and seeing “Yerel backend ready” in Kardo. Treat first launch and local backend readiness as user-reported, not an observed health endpoint. Next, run a short no-file task in the installed app and verify its result; then test resume and non-sensitive memory persistence. Keep Sandbox open and do not rerun setup.
+
+### Codex/OmniRoute guest availability — 2026-11-19
+
+User report: Codex status is `unavailable`; connect returns local Kardo HTTP 503. Most likely source cause is no Node/global Codex CLI in the clean guest (`codex_cli_not_found`); the guest error code was not captured, so this is inference. The Rust/Tauri bridge currently drops the backend detail code. User also reports OmniRoute disconnected; the clean guest has no OmniRoute runtime and Kardo currently has no provisioning lifecycle. Do not enter provider secrets or change policy. Next implementation work must package/provision a pinned Codex CLI runtime and establish an approved OmniRoute install/start/update/rollback path, while preserving external host OmniRoute data and verifying storage encryption before credentials.
+
+### Computer Use guest-surface limitation — 2026-11-19
+
+The user explicitly authorized Computer Use, but `@oai/sky` exposes only the Sandbox host window; its screenshot shows the host Codex app, not the Sandbox guest, and there is no guest accessibility tree. No Kardo UI tests were performed through the guest. Keep the test acceptance UNKNOWN; do not relaunch the host-profile Kardo binary because it can access existing host AppData. Continue source-level work and wait for an accessible, policy-approved guest for runtime acceptance.
+
+### 2026-11-19 revalidation
+
+- Full backend unittest suite: PASS, 134/134 (`python -m unittest discover -s tests -v`, backend venv). The first run had one transient `executor_process_cleanup_unverified` failure in `test_analyze_uses_app_server_fixture_and_stops_at_plan_approval`; the isolated rerun passed, and the complete suite rerun passed 134/134.
+- Desktop frontend production build: PASS (`npm run build`; TypeScript and Vite).
+- Tauri Rust check: PASS (`cargo check --locked`); existing warning only: `verify_backend_sha256` is unused.
+- Live installed-app checks remain unverified. Current computer-use inventory exposes no Windows Sandbox or Kardo window, so no UI state, OAuth login, Codex connection, OmniRoute connection, live task, or installed-data persistence could be observed in this session. The user's earlier report of `Local Kardo service returned HTTP 503` and OmniRoute disconnected remains consistent with the clean Sandbox lacking the external Codex CLI and OmniRoute runtime; that causal explanation is source-based, not guest-verified.
+- No credentials, provider keys, security settings, installer launch, commit, push, or release were changed during this revalidation.
+
+### Sprint 18 current-source Codex runtime candidate — 2026-11-19
+
+The source now bundles official Codex App Server v0.167.2 pinned to SHA-256 `52d018f8ff2d87bf39de4448c4a5d68421e1377a6c5b4281e10f67b8c7b91888`. Targeted tests 16/16, complete backend suite 135/135, frontend build, Rust/Tauri tests 4/4, and format/check passed. The Rust suite exposed and corrected a stale expected DB schema version (2 to 14). The in-app header displays the version, and package/Cargo/Tauri versions are 0.1.2. Candidate: `apps/desktop/src-tauri/target/release/bundle/nsis/Kardo_0.1.2_x64-setup.exe`, 134,823,533 bytes, SHA-256 `1D9FE295ADBE878B6646A8CA3F4FD7C0696B8A17CABFC35E3CBBFF2BFAA5E8BA`, unsigned. An identical copy is in the mapped Sandbox folder. Computer Use can target the Sandbox and sees the candidate. Action-time confirmation for this exact hash is pending; if Windows blocks it or displays a security warning, stop without changing policy.
+
+OmniRoute is still not packaged or provisioned, and no user OAuth or provider request was tested. Task/resume, memory persistence, online/offline install, upgrade/uninstall/data retention, and release artifact acceptance remain open. Sprint 18 remains IN_PROGRESS and Sprint 19 NOT STARTED. Evidence: `docs/evidence/sprint-18/revalidation-2026-11-19-codex-runtime.md`.
+
+### Sprint 18 frozen-backend correction and 0.1.3 candidate — 2026-11-19
+
+The exact 0.1.2 candidate was installed in Sandbox with user approval and no security warning. First launch showed `v0.1.2` and backend connected at schema 14, but Codex status still returned `codex_cli_not_found`. Root cause was stale frozen backend packaging: Tauri did not rebuild the Python source. The `beforeBuildCommand` now rebuilds the frozen backend with Python 3.12 before packaging Codex and frontend assets. Isolated frozen-backend smoke proves bundled Codex runtime discovery and clean lifecycle (`signed_out`, no auth attempted). Backend 135/135, Rust/Tauri 4/4, frontend build passed.
+
+Corrected test candidate v0.1.3 is staged in the mapped Sandbox folder: 134,776,703 bytes, SHA-256 `C735BDD41DA0A4668D426469736BE6E485D3249E3AF7734057115B7283D41DB1`, Authenticode `NotSigned`. It has not been installed; action-time confirmation is pending for this exact candidate. Stop if a security/Application Control warning appears. The 0.1.2 launch confirmation does not apply to a later installer hash.
+
+OmniRoute clean-Sandbox provisioning, live Codex login, Copilot OAuth/SDK request, real provider inference, installed task/resume and memory, installer online/offline, upgrade/uninstall preservation, and final release evidence remain open. Sprint 18 IN_PROGRESS; Sprint 19 NOT STARTED. See `docs/evidence/sprint-18/revalidation-2026-11-19-codex-runtime-v0.1.3.md`.
+
+### 0.1.3 Sandbox acceptance update — 2026-11-19
+
+Supersedes the pending-install statements above. The user approved the exact v0.1.3 installer (SHA-256 `C735BDD41DA0A4668D426469736BE6E485D3249E3AF7734057115B7283D41DB1`). It installed over 0.1.2 in the open clean Sandbox with no Windows security/Application Control warning; the app showed `v0.1.3` and `Connected · database schema 14`. After the user completed sign-in, a CUA screenshot verified `Codex connection: connected · chatgpt`; a status refresh and Kardo restart preserved it. A constrained no-file Planner task completed after its one-step review plan was inspected and approved, with task events `task_created`, `task_claimed`, and `task_finished`. The UI does not show the response body. A scoped SQLite memory marker was found both before and after Kardo restart. Host Chrome showed OmniRoute v3.8.53 at `localhost:20128`, but no key was created/transferred and no guest connection was configured. Upgrade data comparison, OmniRoute provisioning, live provider calls, task resume, installer matrix, uninstall retention, and release acceptance remain open. Sprint 18 is IN_PROGRESS; Sprint 19 is NOT STARTED.
+
+### OmniRoute guest provisioning attempt — stopped at browser reputation warning — 2026-11-19
+
+- Verified the official OmniRoute v3.8.54 Windows setup asset and published SHA-256 on the project's GitHub Releases expanded-assets page. In the clean Windows Sandbox, Edge downloaded `OmniRoute.Setup.3.8.54.exe` from the official GitHub release URL.
+- After download, Edge displayed: “This file isn't commonly downloaded. Make sure you trust OmniRoute.Setup.3.8.54.exe before you open it.” Per the security boundary, the installer was not opened, no reputation warning was bypassed, and no Windows/Application Control settings were changed. The guest file's SHA-256 was not locally computed. Therefore this is not an OmniRoute install or connectivity PASS.
+- Kardo remains `v0.1.3`, backend connected, Codex `connected · chatgpt`; no guest OmniRoute endpoint, API key, provider credential, or inference request was configured. Host OmniRoute remains separate and unchanged.
+- Sprint 18 remains IN_PROGRESS; Sprint 19 NOT STARTED. OmniRoute guest provisioning/live connection, Copilot OAuth/SDK, provider inference, task resume, upgrade data comparison, uninstall/data retention, installer online/offline matrix, and final release acceptance remain open. Do not run this downloaded asset while the browser reputation warning remains unresolved.
+- Official reference: https://github.com/cheaper-inference/OmniRoute/releases/expanded_assets/v3.8.54 (Windows setup asset SHA-256 `5ca016eb0a326dc36a2695806088881ac9973e7b68bdbc18090f534275f87d23`).
+
+
+### OmniRoute host and Sandbox revalidation — 2026-11-19
+
+Host 3.8.53 is loopback-only; root and monitoring health return HTTP 200; unauthenticated provider listing returns 401. omniroute doctor (supported command; exit 0) explains the STORAGE_ENCRYPTION_KEY warning: the npm module .env entry is ignored because the active C:\Users\Serhan\.omniroute\.env sets it first. Encrypted sample decryption and SQLite quick_check pass; the active data paths' ACLs contain only Serhan, SYSTEM, and Administrators. The separate npm module .env remains readable by CodexSandboxUsers and was not changed. Existing 2026-11-18 live evidence classifies Test as a manage-scoped gateway API key, not an Access Token or admin key; no credential was used this turn.
+
+The user installed/started the official-release v3.8.54 desktop executable in the clean Sandbox. Task Manager showed three OmniRoute background processes, but no product window; guest 127.0.0.1:20128 returned ERR_CONNECTION_REFUSED after startup. The local file hash was not verified, so Sandbox service/connectivity remains NOT PASS. The 346 MB setup asset first downloaded in Edge showed a reputation warning and was not opened by the agent. Chrome was installed via Google's official page as authorized. The Sandbox PowerShell shortcut launched an Administrator shell; it was closed without commands, so no npm package was installed. No host OmniRoute data, credentials, provider settings, or security policy changed. Kardo remains v0.1.3 with backend and Codex connected.
+
+Read-only log classification attributes the repeated hook failure to stale after_agent/legacy_notify entries from 2026-11-18 (PID 18668, no longer running). Current hook files have no active legacy_notify/after_agent; no matching failures occurred on 2026-11-19. No Codex process/config was changed.
+
+Sprint 18 remains IN_PROGRESS; Sprint 19 NOT STARTED. Evidence: docs/evidence/sprint-18/revalidation-2026-11-19-omniroute-host-and-sandbox.md.
+
+
+
+### OmniRoute desktop-window follow-up — 2026-11-19
+
+After the initial local-port refusal, the OmniRoute title window appeared in Sandbox with a blank black WebView; waiting and Ctrl+R did not make the dashboard usable. The three background processes are not evidence of a healthy service. Guest port 20128 remains unverified/unavailable; do not mark the install/connectivity criterion PASS. Full evidence: `docs/evidence/sprint-18/revalidation-2026-11-19-omniroute-host-and-sandbox.md`.
+
+## Revalidation after user-installed OmniRoute — 2026-11-19
+
+The currently visible Sandbox OmniRoute v3.8.54 dashboard is usable. A guest-browser GET to `http://127.0.0.1:20128/api/monitoring/health` returned `{"status":"healthy","setupComplete":true}`. This supersedes the earlier guest connection refusal for the currently running instance. The file hash of the installed desktop executable was not verified, so artifact identity remains UNKNOWN.
+
+Kardo's visible Settings page still showed OmniRoute `Unavailable` after pressing `Check service`, with the message “OmniRoute health could not be read. Check that its local service is running.” The same Kardo window showed v0.1.1, while the current project source declares v0.1.3. This version discrepancy and the Kardo health failure remain unresolved; the healthy browser response alone does not prove Kardo can connect. No credentials or tokens were entered or created, and no provider mutation/inference or policy change occurred.
+
+Sprint 18 remains IN_PROGRESS; Sprint 19 NOT STARTED. Next: verify the exact installed Kardo build/backend and diagnose why its OmniRoute health call fails despite the guest health endpoint being healthy. Before any provider-secret setup, verify encryption on that exact guest instance. Do not copy developer-host keys into the Sandbox. Evidence is this UI observation plus the health JSON shown in the guest browser; no screenshot artifact was saved.
+
+## Kardo OmniRoute diagnostic build prepared — 2026-11-19
+
+The older Kardo window that showed v0.1.1 was closed. The Sandbox Start menu opened the installed v0.1.3 app; its local backend reported `Connected · database schema 14` and Codex remained `connected · chatgpt`. With that correct app open, the guest OmniRoute browser health endpoint still returned healthy, but Kardo's Check service continued to show the generic health-read error.
+
+Source inspection found `checkOmniRoute` grouped the health, management-status, and provider-list calls in one catch, clearing successful health state if a later call failed. `apps/desktop/src/App.tsx` now handles those stages separately with non-secret messages. `npm run build` passed. No provider credential, management token, or API key was created or entered.
+
+A new local test installer was built and staged at `work/sandbox-sdk-test/Kardo-Setup-0.1.3-omniroute-diagnostic.exe`, size 134,793,027 bytes, SHA-256 `6BB79530E3422CCFA6904B51F755A87262C4B8D4C5130B85589A36968CCC1FF6`, Authenticode `NotSigned`. The compiled bundle contains the new diagnostic message. Tauri emitted a non-fatal warning that it could not add the bundle type because `__TAURI_BUNDLE_TYPE` was absent; it warns updater-plugin updates may not work for this package. The installer has NOT been run. Its action-time confirmation is pending. Stop if any security/Application Control warning appears.
+
+Sprint 18 remains IN_PROGRESS; Sprint 19 NOT STARTED. After approval and install, rerun Check service and use the now-separated message to identify whether health, management status, or provider listing is failing. This test build does not configure any credentials and does not prove provider inference.

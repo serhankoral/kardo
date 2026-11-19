@@ -17,7 +17,7 @@ The frozen sidecar contains CPython runtime files and the PyInstaller one-file b
 |---|---:|---:|
 | `kardo-desktop-npm` | 132 | 0 |
 | `kardo-desktop-rust` | 255 | 0 |
-| `kardo-backend-python` | 17 | 0 |
+| `kardo-backend-python` | 20 | 0 |
 | `kardo-backend-build-python` | 7 | 0 |
 | `kardo-bundled-runtime` | 2 | 0 |
 
@@ -509,6 +509,7 @@ The frozen sidecar contains CPython runtime files and the PyInstaller one-file b
 #### `Apache-2.0`
 
 - `opentelemetry-api@1.45.2`
+- `tzdata@2026.6`
 
 #### `BSD-3-Clause`
 
@@ -516,6 +517,7 @@ The frozen sidecar contains CPython runtime files and the PyInstaller one-file b
 - `httpcore@1.0.9`
 - `httpx@0.28.1`
 - `idna@3.20`
+- `python-dateutil@4.0.0`
 - `starlette@1.10.0`
 - `uvicorn@0.54.0`
 
@@ -533,6 +535,7 @@ The frozen sidecar contains CPython runtime files and the PyInstaller one-file b
 - `annotated-types@0.8.0`
 - `anyio@4.16.0`
 - `fastapi@0.162.7`
+- `github-copilot-sdk@1.0.34`
 - `h11@0.16.0`
 - `pydantic@2.14.3`
 - `pydantic_core@2.50.4`
