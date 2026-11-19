@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import packageInfo from "../package.json";
 
 type BackendHealth = {
   status: string;
@@ -97,6 +98,7 @@ type ExecutionCapabilities = {
 };
 type Locale = "en" | "tr";
 type NotebookStatus = { configured: boolean; authorized: boolean; scope: string; read_only: boolean };
+type CopilotOAuthStatus = { configured: boolean; authorized: boolean; pending: boolean; access_token_expires_at: number | null; account_login?: string | null };
 type CodexAuthStatus = { status: string; account_type?: string | null; reason_code?: string | null };
 type NotebookList = { notebooks: Array<{ name?: string; displayName?: string; description?: string }>; next_page_token: string | null };
 
@@ -160,6 +162,12 @@ export default function App() {
   const [notebookMessage, setNotebookMessage] = useState<string | null>(null);
   const [notebookBusy, setNotebookBusy] = useState(false);
   const [confirmNotebookDisable, setConfirmNotebookDisable] = useState(false);
+  const [copilotOAuthStatus, setCopilotOAuthStatus] = useState<CopilotOAuthStatus | null>(null);
+  const [copilotOAuthClientId, setCopilotOAuthClientId] = useState("");
+  const [copilotOAuthUserCode, setCopilotOAuthUserCode] = useState<string | null>(null);
+  const [copilotOAuthMessage, setCopilotOAuthMessage] = useState<string | null>(null);
+  const [copilotOAuthBusy, setCopilotOAuthBusy] = useState(false);
+  const [confirmCopilotDisconnect, setConfirmCopilotDisconnect] = useState(false);
   const [tasks, setTasks] = useState<TaskRecord[]>([]);
   const [taskTitle, setTaskTitle] = useState("");
   const [taskPrompt, setTaskPrompt] = useState("");
@@ -252,6 +260,15 @@ export default function App() {
   useEffect(() => {
     if (!connected) return;
     let current = true;
+    void invoke<CopilotOAuthStatus>("github_copilot_oauth_status")
+      .then((value) => { if (current) setCopilotOAuthStatus(value); })
+      .catch((reason) => { if (current) setCopilotOAuthMessage(`Copilot status failed: ${String(reason)}`); });
+    return () => { current = false; };
+  }, [connected]);
+
+  useEffect(() => {
+    if (!connected) return;
+    let current = true;
     void invoke<NotebookStatus>("gemini_notebook_status")
       .then((value) => { if (current) setNotebookStatus(value); })
       .catch((reason) => { if (current) setNotebookMessage(`Gemini Notebook status failed: ${String(reason)}`); });
@@ -303,21 +320,117 @@ export default function App() {
     } finally { setNotebookBusy(false); }
   };
 
+  const saveCopilotOAuthClient = async () => {
+    setCopilotOAuthBusy(true); setCopilotOAuthMessage(null);
+    try {
+      await invoke("github_copilot_oauth_configure", { clientId: copilotOAuthClientId });
+      setCopilotOAuthStatus(await invoke<CopilotOAuthStatus>("github_copilot_oauth_status"));
+      setCopilotOAuthClientId("");
+      setCopilotOAuthMessage(tr ? "GitHub OAuth client ID bu cihazda kaydedildi." : "GitHub OAuth client ID saved on this device.");
+    } catch (reason) {
+      setCopilotOAuthMessage(`GitHub Copilot setup failed: ${String(reason)}`);
+    } finally { setCopilotOAuthBusy(false); }
+  };
+
+  const startCopilotOAuth = async () => {
+    setCopilotOAuthBusy(true); setCopilotOAuthMessage(null); setCopilotOAuthUserCode(null);
+    try {
+      const flow = await invoke<{ user_code: string; verification_uri: string; interval: number; expires_in: number }>("github_copilot_oauth_start");
+      await invoke("open_github_copilot_verification_url", { url: flow.verification_uri });
+      setCopilotOAuthUserCode(flow.user_code);
+      setCopilotOAuthMessage(tr
+        ? `GitHub sayfasında bu kodu girin. Onaydan sonra “Yetkilendirmeyi denetle”yi seçin. Kod ${Math.floor(flow.expires_in / 60)} dakika geçerlidir.`
+        : `Enter this code on GitHub. After approving, select “Check authorization”. The code expires in ${Math.floor(flow.expires_in / 60)} minutes.`);
+    } catch (reason) {
+      setCopilotOAuthMessage(`GitHub Copilot sign-in failed: ${String(reason)}`);
+    } finally { setCopilotOAuthBusy(false); }
+  };
+
+  const pollCopilotOAuth = async () => {
+    setCopilotOAuthBusy(true);
+    try {
+      const result = await invoke<{ status: "pending" | "connected"; interval?: number }>("github_copilot_oauth_poll");
+      if (result.status === "connected") {
+        setCopilotOAuthUserCode(null);
+        setCopilotOAuthMessage(tr ? "GitHub Copilot hesabı bağlandı." : "GitHub Copilot account connected.");
+        setCopilotOAuthStatus(await invoke<CopilotOAuthStatus>("github_copilot_oauth_status"));
+      } else {
+        setCopilotOAuthMessage(tr
+          ? `GitHub onayı bekleniyor. Bir sonraki denemeden önce ${result.interval ?? 5} saniye bekleyin.`
+          : `Waiting for GitHub approval. Wait ${result.interval ?? 5} seconds before checking again.`);
+      }
+    } catch (reason) {
+      setCopilotOAuthMessage(`GitHub Copilot authorization check failed: ${String(reason)}`);
+      setCopilotOAuthStatus(await invoke<CopilotOAuthStatus>("github_copilot_oauth_status").catch(() => null));
+    } finally { setCopilotOAuthBusy(false); }
+  };
+
+  const disconnectCopilotOAuth = async () => {
+    setCopilotOAuthBusy(true); setCopilotOAuthMessage(null);
+    try {
+      await invoke("github_copilot_oauth_disconnect");
+      setCopilotOAuthStatus(await invoke<CopilotOAuthStatus>("github_copilot_oauth_status"));
+      setCopilotOAuthUserCode(null); setCopilotOAuthClientId(""); setConfirmCopilotDisconnect(false);
+      setCopilotOAuthMessage(tr ? "GitHub Copilot tokenı ve OAuth istemci ayarı kaldırıldı." : "GitHub Copilot token and OAuth client setting removed.");
+    } catch (reason) {
+      setCopilotOAuthMessage(`GitHub Copilot disconnect failed: ${String(reason)}`);
+    } finally { setCopilotOAuthBusy(false); }
+  };
+  const testCopilotSdk = async () => {
+    setCopilotOAuthBusy(true); setCopilotOAuthMessage(null);
+    try {
+      const result = await invoke<{ connected: boolean; model: string; tools_enabled: boolean }>("github_copilot_sdk_test");
+      setCopilotOAuthMessage(result.connected
+        ? (tr ? `Copilot SDK bağlantısı başarılı (${result.model}); dosya araçları kapalı.` : `Copilot SDK connection passed (${result.model}); file tools are disabled.`)
+        : (tr ? "Copilot SDK bağlantısı kurulamadı." : "Copilot SDK connection did not complete."));
+    } catch (reason) {
+      setCopilotOAuthMessage(`GitHub Copilot SDK test failed: ${String(reason)}`);
+    } finally { setCopilotOAuthBusy(false); }
+  };
+
   const checkOmniRoute = useCallback(async () => {
     setOmniBusy(true);
     setOmniMessage(null);
+    let result: OmniRouteHealth;
     try {
-      const result = await invoke<OmniRouteHealth>("omniroute_health");
+      result = await invoke<OmniRouteHealth>("omniroute_health");
       setOmniHealth(result);
-      const management = await invoke<{ configured: boolean }>("omniroute_management_status");
-      setManagementConfigured(management.configured);
-      if (management.configured) {
-        const accounts = await invoke<{ connections: OmniRouteProvider[] }>("omniroute_provider_connections");
-        setProviderConnections(accounts.connections);
-      }
-    } catch {
+    } catch (reason) {
       setOmniHealth(null);
-      setOmniMessage("OmniRoute health could not be read. Check that its local service is running.");
+      setManagementConfigured(false);
+      setProviderConnections([]);
+      const safeDiagnostic = String(reason).match(/\b(?:omniroute_[a-z_]+|HTTP [45]\d{2})\b/i)?.[0];
+      setOmniMessage(safeDiagnostic
+        ? `OmniRoute health could not be read (${safeDiagnostic}). Check that its local service is running.`
+        : "OmniRoute health could not be read. Check that its local service is running.");
+      setOmniBusy(false);
+      return;
+    }
+
+    let management: { configured: boolean };
+    try {
+      management = await invoke<{ configured: boolean }>("omniroute_management_status");
+    } catch {
+      setManagementConfigured(false);
+      setProviderConnections([]);
+      setOmniMessage("OmniRoute is reachable, but Kardo could not read provider-management status.");
+      setOmniBusy(false);
+      return;
+    }
+
+    setManagementConfigured(management.configured);
+    if (!management.configured) {
+      setProviderConnections([]);
+      setOmniBusy(false);
+      return;
+    }
+
+    try {
+      const accounts = await invoke<{ connections: OmniRouteProvider[] }>("omniroute_provider_connections");
+      setProviderConnections(accounts.connections);
+    } catch {
+      setProviderConnections([]);
+      setOmniMessage("OmniRoute is reachable and management is configured, but provider accounts could not be loaded.");
     } finally {
       setOmniBusy(false);
     }
@@ -912,7 +1025,7 @@ export default function App() {
 
       <section className="workspace">
         <header className="topbar">
-          <div className="breadcrumb"><span>KARDO</span><span className="slash">/</span><strong>{tr ? "Genel Bakış" : "Overview"}</strong></div>
+          <div className="breadcrumb"><span>KARDO</span><span className="slash">/</span><strong>{tr ? "Genel Bakış" : "Overview"}</strong><span className="slash">·</span><span className="app-version">v{packageInfo.version}</span></div>
           <div className="topbar-actions">
             <div className="local-badge"><span className="local-dot" />{tr ? "Yerel çalışma alanı" : "Local workspace"}</div>
             <div className="locale-switch" role="group" aria-label={tr ? "Dil" : "Language"}>
@@ -999,7 +1112,7 @@ export default function App() {
               {!managementConfigured && <>
                 <label className="credential-label" htmlFor="omniroute-management-key">Management access token</label>
                 <div className="credential-row">
-                  <input id="omniroute-management-key" type="password" autoComplete="new-password" value={managementCredential} onChange={(event) => setManagementCredential(event.target.value)} placeholder="Enter an admin-scoped management token" spellCheck={false} />
+                  <input id="omniroute-management-key" type="password" autoComplete="new-password" value={managementCredential} onChange={(event) => setManagementCredential(event.target.value)} placeholder="Enter a management token (manage or admin scope)" spellCheck={false} />
                   <button className="action-button primary" disabled={omniBusy || !managementCredential} onClick={() => void saveManagementCredential()}>Verify and save</button>
                 </div>
               </>}
@@ -1034,7 +1147,7 @@ export default function App() {
                     {editingProviderId && <button className="action-button" onClick={() => { setEditingProviderId(null); setProviderName(""); setProviderApiKey(""); setProviderSpecificJson(""); }}>Cancel edit</button>}
                   </div>
                 </div>
-                <p className="integration-copy">OmniRoute 3.8.53 direct API-key support is exposed here for OpenAI, Google AI Studio, Vertex, NVIDIA, OpenRouter and Ollama. OAuth-managed Codex, GitHub Copilot and Antigravity accounts are not exposed until their exact 3.8.53 browser authorization/callback flow is integrated. Do not add an API key that is already stored for the same provider: OmniRoute 3.8.53 merges duplicate provider/key connections and could update that existing account.</p>
+                <p className="integration-copy">OmniRoute 3.8.53 direct API-key support is exposed here for OpenAI, Google AI Studio, Vertex, NVIDIA, OpenRouter and Ollama. Kardo checks same-provider masked keys before creation and rejects duplicates to protect existing accounts. Codex sign-in is available separately through the Codex connection section. GitHub Copilot provider OAuth is not available here; Antigravity is excluded because its terms prohibit third-party access.</p>
                 <h3>Provider accounts</h3>
                 {providerConnections.length === 0 ? <p className="integration-copy">No provider accounts are visible yet. Add an account above; existing OmniRoute accounts are never automatically changed.</p> : <ul className="model-list" aria-label="OmniRoute provider accounts">
                   {providerConnections.map((account) => <li key={account.id}>
@@ -1215,6 +1328,46 @@ export default function App() {
                 <div><strong>Mem0 · relevance {item.score ?? "unscored"}</strong><p>{item.memory}</p></div>
               </li>)}
             </ul>}
+          </section>
+          <section className="integration" id="github-copilot" aria-labelledby="github-copilot-heading">
+            <div className="integration-heading"><div>
+              <h2 id="github-copilot-heading">GitHub Copilot</h2>
+              <p className="integration-copy">Official GitHub OAuth device authorization. Kardo stores the resulting user token with Windows DPAPI. The SDK test sends a short prompt with no project files or tools; its first run may download the official checksum-verified runtime and uses your Copilot plan.</p>
+            </div><span className={`status-pill ${copilotOAuthStatus?.authorized ? "is-ready" : "is-pending"}`}>
+              <span className="status-dot" />{copilotOAuthStatus?.authorized
+                ? `Connected${copilotOAuthStatus.account_login ? ` · ${copilotOAuthStatus.account_login}` : ""}`
+                : copilotOAuthStatus?.configured ? "Needs authorization" : "Not configured"}
+            </span></div>
+            <label className="credential-label" htmlFor="github-copilot-client-id">GitHub OAuth App client ID</label>
+            <div className="credential-row">
+              <input id="github-copilot-client-id" type="text" autoComplete="off" spellCheck={false}
+                value={copilotOAuthClientId} onChange={(event) => setCopilotOAuthClientId(event.target.value)}
+                placeholder="20-character client ID" maxLength={64} />
+              <button className="action-button primary" disabled={copilotOAuthBusy || !copilotOAuthClientId.trim()}
+                onClick={() => void saveCopilotOAuthClient()}>{tr ? "İstemci kimliğini kaydet" : "Save client ID"}</button>
+            </div>
+            <p className="integration-copy">Create your own GitHub OAuth App, enable Device Flow, and use its client ID here. Kardo does not reuse another app's OAuth client or credentials. GitHub account approval happens in the system browser.</p>
+            <div className="integration-actions">
+              <button className="action-button primary" disabled={copilotOAuthBusy || !copilotOAuthStatus?.configured}
+                onClick={() => void startCopilotOAuth()}>{tr ? "GitHub hesabını bağla" : "Connect GitHub account"}</button>
+              <button className="action-button" disabled={copilotOAuthBusy || !copilotOAuthUserCode}
+                onClick={() => void pollCopilotOAuth()}>{tr ? "Yetkilendirmeyi denetle" : "Check authorization"}</button>
+              <button className="action-button" disabled={copilotOAuthBusy || !copilotOAuthStatus?.authorized}
+                onClick={() => void testCopilotSdk()}>{tr ? "SDK bağlantısını sına" : "Test SDK connection"}</button>
+              <button className="action-button" disabled={copilotOAuthBusy}
+                onClick={() => void invoke<CopilotOAuthStatus>("github_copilot_oauth_status").then(setCopilotOAuthStatus).catch((reason) => setCopilotOAuthMessage(String(reason)))}>
+                {tr ? "Bağlantıyı yenile" : "Refresh status"}
+              </button>
+              <button className="action-button danger" disabled={copilotOAuthBusy || !copilotOAuthStatus?.configured}
+                onClick={() => setConfirmCopilotDisconnect(true)}>{tr ? "Bağlantıyı kaldır" : "Disconnect"}</button>
+            </div>
+            {copilotOAuthUserCode && <p className="integration-message" role="status"><strong>GitHub code: {copilotOAuthUserCode}</strong></p>}
+            {confirmCopilotDisconnect && <div className="approval-boundary" role="group" aria-label="Confirm GitHub Copilot disconnect">
+              <p>This removes the locally stored GitHub token and OAuth client ID.</p>
+              <button className="action-button danger" disabled={copilotOAuthBusy} onClick={() => void disconnectCopilotOAuth()}>Remove connection and token</button>
+              <button className="action-button" disabled={copilotOAuthBusy} onClick={() => setConfirmCopilotDisconnect(false)}>Keep connected</button>
+            </div>}
+            {copilotOAuthMessage && <p className="integration-message" role="status">{copilotOAuthMessage}</p>}
           </section>
           <section className="integration" id="gemini-notebook" aria-labelledby="gemini-notebook-heading">
             <div className="integration-heading"><div>

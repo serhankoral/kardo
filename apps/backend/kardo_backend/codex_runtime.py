@@ -92,7 +92,28 @@ def _ensure_isolated_keyring(code_home: Path) -> None:
 
 
 def discover_codex_command() -> tuple[str, ...] | None:
-    """Locate the official global npm CLI without invoking a shell or reading auth data."""
+    """Prefer Kardo's pinned official runtime, then accept the supported global npm CLI."""
+    packaged_dir = os.environ.get("KARDO_CODEX_RUNTIME_DIR")
+    if packaged_dir:
+        root = Path(packaged_dir).expanduser()
+        try:
+            root = root.resolve(strict=True)
+            manifest = json.loads((root / "codex-package.json").read_text(encoding="utf-8"))
+            executable = (root / "bin" / "codex-app-server.exe").resolve(strict=True)
+        except (OSError, RuntimeError, UnicodeDecodeError, json.JSONDecodeError):
+            return None
+        if (
+            not isinstance(manifest, dict)
+            or not executable.is_file()
+            or not executable.is_relative_to(root)
+            or manifest.get("version") != "0.167.2"
+            or manifest.get("target") != "x86_64-pc-windows-msvc"
+            or manifest.get("variant") != "codex-app-server"
+            or manifest.get("entrypoint") != "bin/codex-app-server.exe"
+        ):
+            return None
+        return (str(executable),)
+
     node = shutil.which("node.exe") or shutil.which("node")
     app_data = os.environ.get("APPDATA")
     if not node or not app_data:

@@ -29,6 +29,8 @@ from .doctor import collect_diagnostics
 from .experiences import ExperienceError, ExperienceService
 from .execution import ExecutionError, ExecutionProviderSelector
 from .gemini_notebook import GeminiNotebookConnector, NotebookError
+from .github_copilot_oauth import CopilotOAuthError, GitHubCopilotOAuth
+from .github_copilot_sdk import CopilotSDKError, GitHubCopilotSDK
 from .local_agent import LocalAgentError, OllamaLocalClient
 from .memory import MemoryError, MemoryService
 from .memory_maintenance import MaintenanceError, MemoryMaintenanceService
@@ -39,6 +41,7 @@ from .omniroute import (
     OmniRouteError,
     RoutingProfile,
     RoutingProfileStore,
+    mask_provider_api_key,
 )
 from .orchestration import OrchestrationError, OrchestrationService, validate_planner_output
 from .result_validation import validate_expected_artifact
@@ -157,7 +160,7 @@ class OmniRouteProviderCreateBody(BaseModel):
     @field_validator("api_key")
     @classmethod
     def validate_optional_provider_key(cls, value: str | None) -> str | None:
-        if value is not None and (not value or any(not character.isprintable() for character in value)):
+        if value is not None and (not value.strip() or any(not character.isprintable() for character in value)):
             raise ValueError("omniroute_provider_credential_invalid")
         return value
 
@@ -185,7 +188,7 @@ class OmniRouteProviderUpdateBody(BaseModel):
     @field_validator("api_key")
     @classmethod
     def validate_optional_provider_key(cls, value: str | None) -> str | None:
-        if value is not None and (not value or any(not character.isprintable() for character in value)):
+        if value is not None and (not value.strip() or any(not character.isprintable() for character in value)):
             raise ValueError("omniroute_provider_credential_invalid")
         return value
 
@@ -293,6 +296,12 @@ class NotebookOAuthClientBody(BaseModel):
     client_id: str = Field(min_length=10, max_length=320)
 
 
+class GitHubCopilotOAuthClientBody(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    client_id: str = Field(min_length=20, max_length=64)
+
+
 class RoutingProfileBody(BaseModel):
     model_config = {"extra": "forbid"}
 
@@ -376,10 +385,28 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             configuration.database_path,
             for_windows(configuration.database_path.parent / "credentials" / "gemini-notebook.dpapi"),
         )
+        app.state.github_copilot_oauth = GitHubCopilotOAuth(
+            configuration.database_path,
+            for_windows(
+                configuration.database_path.parent / "credentials" / "github-copilot.dpapi",
+                purpose="github-copilot",
+            ),
+        )
+        app.state.github_copilot_sdk = GitHubCopilotSDK(
+            app.state.github_copilot_oauth,
+            data_directory=configuration.database_path.parent / "copilot-sdk",
+        )
         async def maintenance_loop() -> None:
             while True:
+                worker = asyncio.create_task(asyncio.to_thread(app.state.memory_maintenance.run_due))
                 try:
-                    await asyncio.to_thread(app.state.memory_maintenance.run_due)
+                    await asyncio.shield(worker)
+                except asyncio.CancelledError:
+                    try:
+                        await worker
+                    except Exception:
+                        _LOGGER.exception("memory_maintenance_scheduler_shutdown_failed")
+                    raise
                 except Exception:
                     _LOGGER.exception("memory_maintenance_scheduler_iteration_failed")
                 await asyncio.sleep(60)
@@ -709,6 +736,44 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except NotebookError as error:
             raise HTTPException(status_code=error.status_code, detail=error.code) from error
 
+    @app.get("/api/copilot/oauth/status", dependencies=[Depends(require_local_auth)])
+    def github_copilot_oauth_status() -> dict[str, object]:
+        return app.state.github_copilot_oauth.status()
+
+    @app.put("/api/copilot/oauth-client", dependencies=[Depends(require_local_auth)])
+    def github_copilot_oauth_configure(body: GitHubCopilotOAuthClientBody) -> dict[str, bool]:
+        try:
+            return app.state.github_copilot_oauth.configure(body.client_id)
+        except CopilotOAuthError as error:
+            raise HTTPException(status_code=error.status_code, detail=error.code) from error
+
+    @app.post("/api/copilot/oauth/start", dependencies=[Depends(require_local_auth)])
+    def github_copilot_oauth_start() -> dict[str, object]:
+        try:
+            return app.state.github_copilot_oauth.begin()
+        except CopilotOAuthError as error:
+            raise HTTPException(status_code=error.status_code, detail=error.code) from error
+
+    @app.post("/api/copilot/oauth/poll", dependencies=[Depends(require_local_auth)])
+    def github_copilot_oauth_poll() -> dict[str, object]:
+        try:
+            return app.state.github_copilot_oauth.poll()
+        except CopilotOAuthError as error:
+            raise HTTPException(status_code=error.status_code, detail=error.code) from error
+
+    @app.delete("/api/copilot/oauth/connection", dependencies=[Depends(require_local_auth)])
+    def github_copilot_oauth_disconnect() -> dict[str, bool]:
+        try:
+            return app.state.github_copilot_oauth.disconnect()
+        except CopilotOAuthError as error:
+            raise HTTPException(status_code=error.status_code, detail=error.code) from error
+    @app.post("/api/copilot/sdk/test", dependencies=[Depends(require_local_auth)])
+    async def github_copilot_sdk_test() -> dict[str, object]:
+        try:
+            return await app.state.github_copilot_sdk.test_connection()
+        except (CopilotOAuthError, CopilotSDKError) as error:
+            raise HTTPException(status_code=error.status_code, detail=error.code) from error
+
     @app.get("/api/omniroute/health", dependencies=[Depends(require_local_auth)])
     async def omniroute_health() -> dict[str, object]:
         try:
@@ -821,8 +886,28 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if body.provider != "ollama-local" and not body.api_key:
             raise HTTPException(status_code=422, detail="omniroute_provider_credential_required")
         client = omniroute_management_client()
-        # Randomize the remote name to prevent OmniRoute's name-based deduplication from
-        # silently updating a pre-existing account with the same provider/name.
+        if body.api_key is not None:
+            try:
+                existing_rows = client.list_provider_connections()
+            except OmniRouteError as error:
+                raise_omniroute_management_error(error)
+            candidate_mask = mask_provider_api_key(body.api_key.strip())
+            for row in existing_rows:
+                if row.get("provider") != body.provider:
+                    continue
+                auth_type = row.get("authType")
+                masked_key = row.get("apiKey")
+                if masked_key == candidate_mask:
+                    raise HTTPException(status_code=409, detail="omniroute_provider_api_key_already_exists")
+                if (
+                    (auth_type is None or str(auth_type).casefold() in {"apikey", "api_key"})
+                    and "apiKey" not in row
+                ):
+                    # OmniRoute deduplicates API-key connections by the trimmed
+                    # key value. If its masked identity is missing, fail closed;
+                    # posting could otherwise update an existing account.
+                    raise HTTPException(status_code=503, detail="omniroute_provider_duplicate_check_unavailable")
+        # Also avoid name-based upserts; the preflight above prevents key-based ones.
         remote_name = f"{body.name} [KARDO {uuid4().hex[:12]}]"
         payload: dict[str, object] = {
             "provider": body.provider, "name": remote_name, "url": body.url, "isActive": True,
@@ -847,11 +932,31 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 )
                 connection.commit()
         except Exception:
-            # Compensate the remote create if local ownership tracking failed.
+            # A duplicate ID must never trigger compensation that could delete an
+            # already-owned remote provider. If local ownership cannot be checked,
+            # leave the remote row visible for explicit reconciliation instead.
+            already_tracked = False
+            ownership_check_succeeded = False
             try:
-                client.delete_provider_connection(str(connection_id))
-            except OmniRouteError:
-                _LOGGER.error("omniroute_provider_create_compensation_failed")
+                with connect(configuration.database_path) as connection:
+                    already_tracked = connection.execute(
+                        "SELECT 1 FROM omniroute_managed_connections WHERE connection_id = ?",
+                        (connection_id,),
+                    ).fetchone() is not None
+                    ownership_check_succeeded = True
+            except Exception:
+                _LOGGER.error("omniroute_provider_create_ownership_check_failed")
+            if already_tracked:
+                _LOGGER.error("omniroute_provider_create_id_collision")
+                raise HTTPException(status_code=409, detail="omniroute_provider_already_managed") from None
+            if ownership_check_succeeded:
+                # Compensate a newly created remote row if local ownership tracking failed.
+                try:
+                    client.delete_provider_connection(str(connection_id))
+                except OmniRouteError:
+                    _LOGGER.error("omniroute_provider_create_compensation_failed")
+            else:
+                _LOGGER.error("omniroute_provider_create_compensation_skipped_ownership_unknown")
             raise HTTPException(status_code=500, detail="omniroute_provider_tracking_failed") from None
         safe_created = _public_omniroute_connection(created)
         return {"connection": {**safe_created, "display_name": body.name, "managed_by_kardo": True}}

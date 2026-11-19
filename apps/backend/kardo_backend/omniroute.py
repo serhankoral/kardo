@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Iterable
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode, urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import ProxyHandler, Request, build_opener
 
 from .database import connect
 from .pricing import estimate_token_cost
@@ -60,6 +60,22 @@ def _is_local_ollama_provider(provider: str | None) -> bool:
     return provider is not None and provider.casefold() in {"ollama", "ollama-local"}
 
 
+def mask_provider_api_key(value: str) -> str:
+    """Match OmniRoute's stable list-response mask without retaining the key."""
+    return value[:8] + "****" + value[-4:]
+
+
+def _is_masked_provider_api_key(value: object) -> bool:
+    if not isinstance(value, str) or value.count("****") != 1:
+        return False
+    prefix, suffix = value.split("****")
+    return (
+        len(prefix) <= 8 and len(suffix) <= 4
+        and "*" not in prefix and "*" not in suffix
+        and bool(prefix or suffix)
+    )
+
+
 class OmniRouteClient:
     """Local OmniRoute bridge; credentials are kept in memory only."""
 
@@ -101,6 +117,8 @@ class OmniRouteClient:
         self.api_key = api_key
         self.management_token = management_token
         self.timeout_seconds = timeout_seconds
+        # The endpoint is restricted to loopback; never send its credentials through a proxy.
+        self._opener = build_opener(ProxyHandler({}))
 
     def health(self) -> dict[str, object]:
         headers = self._auth_header(self.management_token)
@@ -201,7 +219,7 @@ class OmniRouteClient:
         request = Request(self.base_url + "/v1/chat/completions", data=payload,
                           headers=headers, method="POST")
         try:
-            with urlopen(request, timeout=timeout_seconds) as response:
+            with self._opener.open(request, timeout=timeout_seconds) as response:
                 if response.status < 200 or response.status >= 300:
                     raise OmniRouteError("omniroute_http_error", status_code=response.status)
                 raw = response.read(5_000_001)
@@ -287,7 +305,7 @@ class OmniRouteClient:
             headers["Content-Type"] = "application/json"
         request = Request(self.base_url + path, data=body, headers=headers, method=method)
         try:
-            with urlopen(request, timeout=self.timeout_seconds) as response:
+            with self._opener.open(request, timeout=self.timeout_seconds) as response:
                 if response.status < 200 or response.status >= 300:
                     raise OmniRouteError("omniroute_management_http_error", status_code=response.status)
                 raw = response.read(5_000_001)
@@ -312,7 +330,7 @@ class OmniRouteClient:
         rows = value.get("connections")
         if not isinstance(rows, list):
             raise OmniRouteError("omniroute_provider_list_invalid")
-        return [self._public_provider_row(row) for row in rows]
+        return [self._public_provider_row(row, include_masked_api_key=True) for row in rows]
 
     def create_provider_connection(self, payload: dict[str, object]) -> dict[str, object]:
         value = self.management_request("POST", "/api/providers", payload)
@@ -385,11 +403,29 @@ class OmniRouteClient:
         return value
 
     @staticmethod
-    def _public_provider_row(value: object) -> dict[str, object]:
+    def _public_provider_row(
+        value: object, *, include_masked_api_key: bool = False,
+    ) -> dict[str, object]:
         if not isinstance(value, dict):
             raise OmniRouteError("omniroute_provider_list_invalid")
-        allowed = {"id", "provider", "name", "url", "isActive", "priority", "testStatus", "createdAt", "maxConcurrent"}
-        return {key: item for key, item in value.items() if key in allowed and isinstance(item, (str, bool, int, type(None)))}
+        allowed = {"id", "provider", "authType", "name", "url", "isActive", "priority", "testStatus", "createdAt", "maxConcurrent"}
+        result = {
+            key: item for key, item in value.items()
+            if key in allowed and isinstance(item, (str, bool, int, type(None)))
+        }
+        if "apiKey" in value:
+            api_key = value["apiKey"]
+            if api_key is None:
+                if include_masked_api_key:
+                    result["apiKey"] = None
+            elif _is_masked_provider_api_key(api_key):
+                if include_masked_api_key:
+                    result["apiKey"] = api_key
+            else:
+                # A raw/unrecognized credential must never escape the adapter or
+                # make a duplicate-prevention check silently fail open.
+                raise OmniRouteError("omniroute_provider_key_mask_invalid")
+        return result
 
     @staticmethod
     def _token_count(value: object) -> int | None:
@@ -412,7 +448,7 @@ class OmniRouteClient:
     def _get_json(self, path: str, headers: dict[str, str]) -> dict[str, object]:
         request = Request(self.base_url + path, headers={**headers, "Accept": "application/json"})
         try:
-            with urlopen(request, timeout=self.timeout_seconds) as response:
+            with self._opener.open(request, timeout=self.timeout_seconds) as response:
                 if response.status < 200 or response.status >= 300:
                     raise OmniRouteError("omniroute_http_error", status_code=response.status)
                 raw = response.read(5_000_001)

@@ -552,7 +552,17 @@ class CodexAppServer:
         allowed = {
             "PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "LOCALAPPDATA",
             "APPDATA", "USERPROFILE", "HOME", "COMSPEC", "PATHEXT",
+            "KARDO_CODEX_RUNTIME_DIR",
         }
         environment = {key: value for key, value in os.environ.items() if key.upper() in allowed}
+        runtime_dir = environment.get("KARDO_CODEX_RUNTIME_DIR")
+        if runtime_dir:
+            root = Path(runtime_dir).resolve()
+            runtime_paths = [root / "bin", root / "codex-path", root / "codex-resources"]
+            existing_paths = [str(path) for path in runtime_paths if path.is_dir()]
+            if existing_paths:
+                current_path = environment.get("PATH", "")
+                environment["PATH"] = os.pathsep.join([*existing_paths, current_path]).rstrip(os.pathsep)
+                environment["KARDO_CODEX_RUNTIME_DIR"] = str(root)
         environment["CODEX_HOME"] = str(code_home)
         return environment

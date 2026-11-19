@@ -11,6 +11,7 @@ from pathlib import Path
 
 
 BACKEND_EXE = Path(__file__).resolve().parents[1] / "build" / "frozen-backend" / "kardo-backend.exe"
+CODEX_RUNTIME = Path(__file__).resolve().parents[1] / "build" / "codex-runtime"
 
 
 def main() -> int:
@@ -23,6 +24,7 @@ def main() -> int:
     environment = os.environ.copy()
     environment["KARDO_API_TOKEN"] = "packaged-backend-smoke-token"
     environment["KARDO_DATABASE_PATH"] = str(temporary / "kardo.sqlite3")
+    environment["KARDO_CODEX_RUNTIME_DIR"] = str(CODEX_RUNTIME)
     process = subprocess.Popen(
         [str(BACKEND_EXE), "--port", "0"],
         cwd=temporary,
@@ -55,6 +57,15 @@ def main() -> int:
             if response.status != 200:
                 raise RuntimeError(f"Frozen backend health returned HTTP {response.status}.")
 
+        codex_request = urllib.request.Request(
+            f"http://127.0.0.1:{ready['port']}/api/codex/auth",
+            headers={"Authorization": "Bearer packaged-backend-smoke-token"},
+        )
+        with urllib.request.urlopen(codex_request, timeout=30) as response:
+            codex_status = json.loads(response.read().decode("utf-8"))
+        if codex_status.get("status") == "unavailable" and codex_status.get("reason_code") == "codex_cli_not_found":
+            raise RuntimeError("Frozen backend did not discover the bundled Codex App Server runtime.")
+
         if not (temporary / "kardo.sqlite3").is_file():
             raise RuntimeError("Frozen backend did not initialize its isolated database.")
         if process.stdin is None:
@@ -66,6 +77,7 @@ def main() -> int:
             raise RuntimeError(f"Frozen backend exited with code {exit_code}.")
         print("startup=PASS")
         print("loopback_health=PASS")
+        print(f"bundled_codex_runtime_discovery=PASS ({codex_status.get('status')})")
         print("isolated_database=PASS")
         print("stdin_shutdown=PASS")
         print("exit_code=0")

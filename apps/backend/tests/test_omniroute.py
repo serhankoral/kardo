@@ -122,6 +122,18 @@ class OmniRouteTests(unittest.TestCase):
         self.assertEqual(query["capability"], ["tool_calling"])
         self.assertEqual(query["prefix"], ["alias"])
 
+    def test_loopback_health_bypasses_environment_proxy(self) -> None:
+        _State.body = {"status": "healthy", "system": {"version": "fixture"}}
+        proxy_environment = {
+            "HTTP_PROXY": "http://127.0.0.1:1",
+            "http_proxy": "http://127.0.0.1:1",
+            "NO_PROXY": "",
+            "no_proxy": "",
+        }
+        with patch.dict("os.environ", proxy_environment):
+            client = OmniRouteClient(self.base, timeout_seconds=1)
+            self.assertEqual(client.health()["status"], "healthy")
+
     def test_auth_error_is_redacted_and_no_key_is_explicit(self) -> None:
         with self.assertRaises(OmniRouteError) as missing:
             OmniRouteClient(self.base).models()
@@ -142,17 +154,28 @@ class OmniRouteTests(unittest.TestCase):
         _State.body = {"connections": [{
             "id": "conn-1", "provider": "openai", "name": "Kardo test",
             "url": "https://api.openai.com/v1", "isActive": True,
-            "apiKey": "must-not-escape", "accessToken": "also-secret",
+            "authType": "apikey", "apiKey": "must****cape", "accessToken": "also-secret",
             "refreshToken": "also-secret", "priority": 1, "testStatus": "untested",
         }]}
         rows = OmniRouteClient(
             self.base, management_token="test-management-key", timeout_seconds=1,
         ).list_provider_connections()
         self.assertEqual(rows[0]["id"], "conn-1")
-        self.assertNotIn("apiKey", rows[0])
+        self.assertEqual(rows[0]["apiKey"], "must****cape")
+        self.assertEqual(rows[0]["authType"], "apikey")
         self.assertNotIn("accessToken", rows[0])
         self.assertEqual(_State.authorization, "Bearer test-management-key")
         self.assertEqual(_State.path, "/api/providers")
+
+        _State.body = {"connections": [{
+            "id": "conn-raw", "provider": "openai", "apiKey": "must-not-escape",
+        }]}
+        with self.assertRaises(OmniRouteError) as unmasked:
+            OmniRouteClient(
+                self.base, management_token="test-management-key", timeout_seconds=1,
+            ).list_provider_connections()
+        self.assertEqual(unmasked.exception.code, "omniroute_provider_key_mask_invalid")
+        self.assertNotIn("must-not-escape", str(unmasked.exception))
 
     def test_management_create_update_and_delete_use_scoped_routes(self) -> None:
         client = OmniRouteClient(self.base, management_token="fixture-write-token", timeout_seconds=1)
@@ -165,7 +188,7 @@ class OmniRouteTests(unittest.TestCase):
         self.assertEqual(_State.request_body["apiKey"], "synthetic-provider-key")
         self.assertNotIn("apiKey", created)
 
-        _State.body = {"id": "conn-created", "provider": "openai", "name": "Renamed", "apiKey": "hidden"}
+        _State.body = {"id": "conn-created", "provider": "openai", "authType": "apikey", "name": "Renamed", "apiKey": "hidden****oken"}
         updated = client.update_provider_connection("conn-created", {"name": "Renamed"})
         self.assertEqual(updated["name"], "Renamed")
         self.assertNotIn("apiKey", updated)
@@ -366,7 +389,7 @@ class OmniRouteTests(unittest.TestCase):
 
     def test_deterministic_profile_selection_does_not_call_classifier_or_provider(self) -> None:
         catalog = [ModelInfo("known", "provider", 1000, None, frozenset({"tool_calling"}), frozenset())]
-        with patch("kardo_backend.omniroute.urlopen", side_effect=AssertionError("unexpected network call")) as request:
+        with patch("kardo_backend.omniroute.build_opener", side_effect=AssertionError("unexpected network call")) as request:
             model = ModelRouter().select(RoutingProfile("kardo-default", ("known",)), catalog)
         self.assertEqual(model.id, "known")
         request.assert_not_called()

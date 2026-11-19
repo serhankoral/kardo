@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -14,7 +15,12 @@ import httpx
 from kardo_backend.ai_orchestrator import PromptOrchestrator, PromptOrchestratorError
 from kardo_backend.app import create_app
 from kardo_backend.config import Settings
-from kardo_backend.codex_runtime import CodexPlannerRuntime, CodexRuntimeError, _ensure_isolated_keyring
+from kardo_backend.codex_runtime import (
+    CodexPlannerRuntime,
+    CodexRuntimeError,
+    _ensure_isolated_keyring,
+    discover_codex_command,
+)
 from kardo_backend.database import connect, migrate
 from kardo_backend.memory import MemoryService
 from kardo_backend.omniroute import ModelInfo, OmniRouteCompletion
@@ -424,6 +430,50 @@ class PromptOrchestratorTests(unittest.TestCase):
 
     def test_codex_login_uses_isolated_app_server_home_and_reports_status_without_tokens(self) -> None:
         asyncio.run(self._exercise_codex_login())
+
+    def test_missing_codex_cli_reports_unavailable_and_login_503(self) -> None:
+        asyncio.run(self._exercise_missing_codex_cli())
+
+    def test_packaged_codex_runtime_is_preferred_and_invalid_bundle_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            runtime = Path(temporary) / "codex-runtime"
+            executable = runtime / "bin" / "codex-app-server.exe"
+            executable.parent.mkdir(parents=True)
+            executable.write_bytes(b"signed runtime fixture")
+            manifest = {
+                "version": "0.167.2",
+                "target": "x86_64-pc-windows-msvc",
+                "variant": "codex-app-server",
+                "entrypoint": "bin/codex-app-server.exe",
+            }
+            manifest_path = runtime / "codex-package.json"
+            manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+            with patch.dict(os.environ, {"KARDO_CODEX_RUNTIME_DIR": str(runtime)}):
+                self.assertEqual(discover_codex_command(), (str(executable.resolve()),))
+                manifest_path.write_text(json.dumps({**manifest, "version": "0.167.3"}), encoding="utf-8")
+                self.assertIsNone(discover_codex_command())
+
+    async def _exercise_missing_codex_cli(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            token = "codex-auth-missing-cli-test"
+            app = create_app(Settings(root / "api.sqlite3", token))
+            async with app.router.lifespan_context(app):
+                app.state.codex_auth_runtime.command = None
+                async with httpx.AsyncClient(
+                    transport=httpx.ASGITransport(app=app),
+                    base_url="http://127.0.0.1:49179",
+                    headers={"Authorization": f"Bearer {token}"},
+                ) as client:
+                    status = await client.get("/api/codex/auth")
+                    self.assertEqual(status.status_code, 200)
+                    self.assertEqual(status.json(), {
+                        "status": "unavailable",
+                        "reason_code": "codex_cli_not_found",
+                    })
+                    login = await client.post("/api/codex/auth/login")
+                    self.assertEqual(login.status_code, 503)
+                    self.assertEqual(login.json().get("detail"), "codex_cli_not_found")
 
     def test_executor_lifecycle_cancellation_timeout_and_secret_redaction(self) -> None:
         asyncio.run(self._exercise_executor_lifecycle())

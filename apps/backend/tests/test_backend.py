@@ -240,6 +240,11 @@ class ApiTests(unittest.TestCase):
                         next_created_id = "kardo-1"
                         created_payload = None
                         updated_payload = None
+                        deleted_ids = []
+                        create_calls = []
+                        provider_rows = [
+                            {"id": "existing-1", "provider": "openai", "authType": "apikey", "name": "existing", "url": "https://example.invalid", "apiKey": "existing****key1"},
+                        ]
 
                         def __init__(self, *, management_token: str) -> None:
                             self.management_token = management_token
@@ -247,22 +252,29 @@ class ApiTests(unittest.TestCase):
                         def list_provider_connections(self):
                             if self.management_token == "fixture-invalid-management-token":
                                 raise OmniRouteError("omniroute_management_auth_required", status_code=401)
-                            return [
-                                {"id": "existing-1", "provider": "openai", "name": "existing", "url": "https://example.invalid", "apiKey": "do-not-return"},
-                                {"id": "kardo-1", "provider": "gemini", "name": "private remote name", "url": "https://example.invalid", "apiKey": "do-not-return"},
-                            ]
+                            return list(self.__class__.provider_rows)
 
                         def create_provider_connection(self, payload):
                             self.created_payload = payload
                             self.__class__.created_payload = payload
+                            self.__class__.create_calls.append(payload)
                             self.management_token = payload.get("apiKey", self.management_token)
-                            return {"id": self.__class__.next_created_id, "provider": payload["provider"], "name": payload["name"], "url": payload["url"], "apiKey": payload.get("apiKey"), "providerSpecificData": payload.get("providerSpecificData")}
+                            created = {"id": self.__class__.next_created_id, "provider": payload["provider"], "authType": "apikey", "name": payload["name"], "url": payload["url"], "apiKey": payload.get("apiKey"), "providerSpecificData": payload.get("providerSpecificData")}
+                            if not any(row["id"] == created["id"] for row in self.__class__.provider_rows):
+                                key = payload.get("apiKey")
+                                created["apiKey"] = key[:8] + "****" + key[-4:] if isinstance(key, str) and key else None
+                                self.__class__.provider_rows.append(created)
+                            else:
+                                created["apiKey"] = None
+                            return created
 
                         def update_provider_connection(self, connection_id, payload):
                             self.__class__.updated_payload = payload
                             return {"id": connection_id, "provider": "gemini", "name": "changed", "url": payload.get("url", "https://example.invalid")}
 
                         def delete_provider_connection(self, connection_id):
+                            self.__class__.deleted_ids.append(connection_id)
+                            self.__class__.provider_rows = [row for row in self.__class__.provider_rows if row["id"] != connection_id]
                             self.deleted_id = connection_id
 
                         def test_provider_connection(self, connection_id):
@@ -272,6 +284,11 @@ class ApiTests(unittest.TestCase):
                             return {"models": ["model-a"]}
 
                     with patch("kardo_backend.app.OmniRouteClient", FakeManagementClient):
+                        FakeManagementClient.deleted_ids = []
+                        FakeManagementClient.create_calls = []
+                        FakeManagementClient.provider_rows = [
+                            {"id": "existing-1", "provider": "openai", "authType": "apikey", "name": "existing", "url": "https://example.invalid", "apiKey": "existing****key1"},
+                        ]
                         bad = await client.put(
                             "/api/omniroute/management/credential", headers=headers,
                             json={"credential": "fixture-invalid-management-token"},
@@ -293,6 +310,44 @@ class ApiTests(unittest.TestCase):
                         self.assertEqual(created.status_code, 200)
                         self.assertNotIn("fixture-provider-secret", created.text)
                         self.assertNotIn("fixture-vertex-private", created.text)
+                        call_count = len(FakeManagementClient.create_calls)
+                        duplicate_key = await client.post("/api/omniroute/provider-connections", headers=headers, json={
+                            "provider": "gemini", "name": "same key", "url": "https://example.invalid/v1",
+                            "api_key": "fixture-provider-secret",
+                        })
+                        self.assertEqual(duplicate_key.status_code, 409)
+                        self.assertEqual(len(FakeManagementClient.create_calls), call_count)
+                        FakeManagementClient.provider_rows.append({
+                            "id": "unmasked-existing", "provider": "gemini", "authType": "apikey",
+                            "name": "existing without safe mask", "url": "https://example.invalid/v1",
+                        })
+                        unavailable_check = await client.post("/api/omniroute/provider-connections", headers=headers, json={
+                            "provider": "gemini", "name": "must fail closed", "url": "https://example.invalid/v1",
+                            "api_key": "fourth-provider-key-8765",
+                        })
+                        self.assertEqual(unavailable_check.status_code, 503)
+                        self.assertEqual(len(FakeManagementClient.create_calls), call_count)
+                        FakeManagementClient.provider_rows.pop()
+                        collision = await client.post("/api/omniroute/provider-connections", headers=headers, json={
+                            "provider": "gemini", "name": "duplicate id", "url": "https://example.invalid/v1",
+                            "api_key": "second-provider-key-2345",
+                        })
+                        self.assertEqual(collision.status_code, 409)
+                        self.assertEqual(FakeManagementClient.deleted_ids, [])
+                        with connect(database) as connection:
+                            connection.execute(
+                                """CREATE TRIGGER fail_provider_tracking
+                                   BEFORE INSERT ON omniroute_managed_connections
+                                   WHEN NEW.connection_id = 'tracking-fail'
+                                   BEGIN SELECT RAISE(ABORT, 'forced tracking failure'); END"""
+                            )
+                        FakeManagementClient.next_created_id = "tracking-fail"
+                        tracking_failure = await client.post("/api/omniroute/provider-connections", headers=headers, json={
+                            "provider": "gemini", "name": "tracking failure", "url": "https://example.invalid/v1",
+                            "api_key": "third-provider-key-9876",
+                        })
+                        self.assertEqual(tracking_failure.status_code, 500)
+                        self.assertEqual(FakeManagementClient.deleted_ids, ["tracking-fail"])
                         FakeManagementClient.next_created_id = "ollama-1"
                         ollama_created = await client.post("/api/omniroute/provider-connections", headers=headers, json={
                             "provider": "ollama-local", "name": "local test", "url": "http://127.0.0.1:11434/v1",
@@ -317,15 +372,21 @@ class ApiTests(unittest.TestCase):
                         missing_key = await client.post("/api/omniroute/provider-connections", headers=headers, json={
                             "provider": "openai", "name": "no key", "url": "https://api.openai.com/v1",
                         })
+                        whitespace_key = await client.post("/api/omniroute/provider-connections", headers=headers, json={
+                            "provider": "openai", "name": "blank key", "url": "https://api.openai.com/v1",
+                            "api_key": "   ",
+                        })
                         unsafe_url = await client.post("/api/omniroute/provider-connections", headers=headers, json={
                             "provider": "openai", "name": "unsafe", "url": "http://example.invalid/v1",
                             "api_key": "synthetic-key",
                         })
                         self.assertEqual(missing_key.status_code, 422)
+                        self.assertEqual(whitespace_key.status_code, 422)
                         self.assertEqual(unsafe_url.status_code, 422)
                         listed = await client.get("/api/omniroute/provider-connections", headers=headers)
                         self.assertEqual(listed.status_code, 200)
-                        self.assertNotIn("do-not-return", listed.text)
+                        self.assertNotIn("fixture-provider-secret", listed.text)
+                        self.assertNotIn("existing****key1", listed.text)
                         self.assertTrue(next(row for row in listed.json()["connections"] if row["id"] == "kardo-1")["managed_by_kardo"])
                         self.assertFalse(next(row for row in listed.json()["connections"] if row["id"] == "existing-1")["managed_by_kardo"])
                         denied = await client.delete("/api/omniroute/provider-connections/existing-1", headers=headers)

@@ -38,6 +38,8 @@ def main() -> int:
         str(WORK_DIR),
         "--collect-data",
         "kardo_backend",
+        "--collect-all",
+        "copilot",
         str(BACKEND_ROOT / "backend_entry.py"),
     ]
     subprocess.run(command, cwd=BACKEND_ROOT, check=True, timeout=900)

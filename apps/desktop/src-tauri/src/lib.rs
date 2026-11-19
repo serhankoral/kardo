@@ -12,6 +12,7 @@ use std::sync::{mpsc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::{Manager, RunEvent, State};
+use ureq::Agent;
 
 #[derive(Deserialize)]
 struct ReadyMessage {
@@ -83,6 +84,10 @@ impl BackendRuntime {
             if let Some(value) = std::env::var_os(variable) {
                 command.env(variable, value);
             }
+        }
+        let codex_runtime_dir = resource_dir.join("codex-runtime");
+        if codex_runtime_dir.is_dir() {
+            command.env("KARDO_CODEX_RUNTIME_DIR", codex_runtime_dir);
         }
 
         let mut child = command
@@ -180,12 +185,17 @@ impl BackendRuntime {
     ) -> Result<serde_json::Value, String> {
         let url = format!("http://127.0.0.1:{}{}", self.port, path);
         let authorization = format!("Bearer {}", self.token);
+        let client = Agent::config_builder()
+            .http_status_as_error(false)
+            .build()
+            .new_agent();
         let result = match (method, body) {
-            ("GET", None) => ureq::get(&url)
+            ("GET", None) => client
+                .get(&url)
                 .header("Authorization", &authorization)
                 .call(),
             ("POST", Some(value)) => {
-                let request = ureq::post(&url).header("Authorization", &authorization);
+                let request = client.post(&url).header("Authorization", &authorization);
                 let request = if let Some((name, value)) = extra_header {
                     request.header(name, value)
                 } else {
@@ -193,26 +203,37 @@ impl BackendRuntime {
                 };
                 request.send_json(value)
             }
-            ("POST", None) => ureq::post(&url)
+            ("POST", None) => client
+                .post(&url)
                 .header("Authorization", &authorization)
                 .send_empty(),
-            ("PUT", Some(value)) => ureq::put(&url)
+            ("PUT", Some(value)) => client
+                .put(&url)
                 .header("Authorization", &authorization)
                 .send_json(value),
-            ("PATCH", Some(value)) => ureq::patch(&url)
+            ("PATCH", Some(value)) => client
+                .patch(&url)
                 .header("Authorization", &authorization)
                 .send_json(value),
-            ("DELETE", None) => ureq::delete(&url)
+            ("DELETE", None) => client
+                .delete(&url)
                 .header("Authorization", &authorization)
                 .call(),
             _ => return Err("Unsupported local service request".to_owned()),
         }
-        .map_err(|error| match error {
-            ureq::Error::StatusCode(status) => {
-                format!("Local Kardo service returned HTTP {status}")
-            }
-            _ => "Local Kardo service request failed".to_owned(),
-        })?;
+        .map_err(|_| "Local Kardo service request failed".to_owned())?;
+        let status = result.status().as_u16();
+        if !(200..300).contains(&status) {
+            let response: serde_json::Value = result
+                .into_body()
+                .read_json()
+                .unwrap_or(serde_json::Value::Null);
+            let reason = safe_backend_error_reason(&response);
+            return Err(match reason {
+                Some(reason) => format!("Local Kardo service returned HTTP {status} ({reason})"),
+                None => format!("Local Kardo service returned HTTP {status}"),
+            });
+        }
         result
             .into_body()
             .read_json()
@@ -440,7 +461,9 @@ fn omniroute_delete_credential(
 }
 
 #[tauri::command]
-fn omniroute_management_status(backend: State<'_, BackendRuntime>) -> Result<serde_json::Value, String> {
+fn omniroute_management_status(
+    backend: State<'_, BackendRuntime>,
+) -> Result<serde_json::Value, String> {
     backend.api_request("GET", "/api/omniroute/management/status", None)
 }
 
@@ -1102,11 +1125,111 @@ fn gemini_notebook_disable(
 }
 
 #[tauri::command]
+fn github_copilot_oauth_status(
+    backend: State<'_, BackendRuntime>,
+) -> Result<serde_json::Value, String> {
+    backend.api_request("GET", "/api/copilot/oauth/status", None)
+}
+
+#[tauri::command]
+fn github_copilot_oauth_configure(
+    backend: State<'_, BackendRuntime>,
+    client_id: String,
+) -> Result<serde_json::Value, String> {
+    backend.api_request(
+        "PUT",
+        "/api/copilot/oauth-client",
+        Some(serde_json::json!({ "client_id": client_id })),
+    )
+}
+
+#[tauri::command]
+fn github_copilot_oauth_start(
+    backend: State<'_, BackendRuntime>,
+) -> Result<serde_json::Value, String> {
+    backend.api_request(
+        "POST",
+        "/api/copilot/oauth/start",
+        Some(serde_json::json!({})),
+    )
+}
+
+#[tauri::command]
+fn github_copilot_oauth_poll(
+    backend: State<'_, BackendRuntime>,
+) -> Result<serde_json::Value, String> {
+    backend.api_request(
+        "POST",
+        "/api/copilot/oauth/poll",
+        Some(serde_json::json!({})),
+    )
+}
+
+#[tauri::command]
+fn github_copilot_oauth_disconnect(
+    backend: State<'_, BackendRuntime>,
+) -> Result<serde_json::Value, String> {
+    backend.api_request("DELETE", "/api/copilot/oauth/connection", None)
+}
+#[tauri::command]
+fn github_copilot_sdk_test(
+    backend: State<'_, BackendRuntime>,
+) -> Result<serde_json::Value, String> {
+    backend.api_request("POST", "/api/copilot/sdk/test", Some(serde_json::json!({})))
+}
+
+#[tauri::command]
 fn open_google_oauth_url(url: String) -> Result<(), String> {
     if url.len() > 8192
         || !url.starts_with("https://accounts.google.com/o/oauth2/v2/auth?")
         || url.chars().any(char::is_control)
     {
+        return Err("Unsupported external URL".to_owned());
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        let verb: Vec<u16> = std::ffi::OsStr::new("open")
+            .encode_wide()
+            .chain(Some(0))
+            .collect();
+        let target: Vec<u16> = std::ffi::OsStr::new(&url)
+            .encode_wide()
+            .chain(Some(0))
+            .collect();
+        #[link(name = "shell32")]
+        unsafe extern "system" {
+            fn ShellExecuteW(
+                hwnd: *mut std::ffi::c_void,
+                operation: *const u16,
+                file: *const u16,
+                parameters: *const u16,
+                directory: *const u16,
+                show_command: i32,
+            ) -> isize;
+        }
+        let result = unsafe {
+            ShellExecuteW(
+                std::ptr::null_mut(),
+                verb.as_ptr(),
+                target.as_ptr(),
+                std::ptr::null(),
+                std::ptr::null(),
+                1,
+            )
+        };
+        if result <= 32 {
+            return Err("Could not open the system browser".to_owned());
+        }
+        return Ok(());
+    }
+    #[cfg(not(target_os = "windows"))]
+    Err("System browser opening is unsupported on this platform".to_owned())
+}
+
+#[tauri::command]
+fn open_github_copilot_verification_url(url: String) -> Result<(), String> {
+    if url != "https://github.com/login/device" {
         return Err("Unsupported external URL".to_owned());
     }
     #[cfg(target_os = "windows")]
@@ -1273,7 +1396,14 @@ pub fn run() {
             gemini_notebook_list,
             gemini_notebook_disable,
             open_google_oauth_url,
-            open_codex_login_url
+            open_codex_login_url,
+            github_copilot_oauth_status,
+            github_copilot_oauth_configure,
+            github_copilot_oauth_start,
+            github_copilot_oauth_poll,
+            github_copilot_oauth_disconnect,
+            github_copilot_sdk_test,
+            open_github_copilot_verification_url
         ])
         .build(tauri::generate_context!())
         .expect("Kardo desktop runtime failed");
@@ -1282,6 +1412,19 @@ pub fn run() {
             app_handle.state::<BackendRuntime>().shutdown();
         }
     });
+}
+
+fn safe_backend_error_reason(response: &serde_json::Value) -> Option<&str> {
+    response
+        .get("detail")
+        .and_then(serde_json::Value::as_str)
+        .filter(|detail| {
+            !detail.is_empty()
+                && detail.len() <= 80
+                && detail
+                    .bytes()
+                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
+        })
 }
 
 #[cfg(feature = "gui-lifecycle-probe")]
@@ -1735,7 +1878,7 @@ pub fn run_gui_lifecycle_probe(data_dir: PathBuf, result_path: PathBuf) -> i32 {
 
 #[cfg(test)]
 mod backend_runtime_integration_tests {
-    use super::{verify_backend_sha256, BackendRuntime};
+    use super::{safe_backend_error_reason, verify_backend_sha256, BackendRuntime};
     use sha2::Digest;
     use std::fs;
     use std::io::Write;
@@ -1770,6 +1913,22 @@ mod backend_runtime_integration_tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn backend_error_reason_allows_only_bounded_codes() {
+        assert_eq!(
+            safe_backend_error_reason(&serde_json::json!({"detail": "codex_cli_not_found"})),
+            Some("codex_cli_not_found")
+        );
+        assert_eq!(
+            safe_backend_error_reason(&serde_json::json!({"detail": "token=secret"})),
+            None
+        );
+        assert_eq!(
+            safe_backend_error_reason(&serde_json::json!({"detail": "A".repeat(81)})),
+            None
+        );
     }
 
     #[test]
@@ -1843,7 +2002,7 @@ mod backend_runtime_integration_tests {
             .health()
             .expect("BackendRuntime's in-memory per-run bearer token should authenticate");
         assert_eq!(health.status, "ok");
-        assert_eq!(health.schema_version, 2);
+        assert_eq!(health.schema_version, 14);
 
         {
             let mut stdin = runtime
